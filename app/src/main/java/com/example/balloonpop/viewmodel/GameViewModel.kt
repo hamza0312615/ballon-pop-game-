@@ -278,6 +278,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var timerJob: Job? = null
     private var lastPopTime = 0L
     private var lastHammerTapTime = 0L
+
+    // Pass 25: pure-bonus balloons are gifts, not obligations — letting one
+    // float away must not cost a miss (campaign) or a life (Endless Classic).
+    // Hazards and core targets (STANDARD, FAST_ROCKET, SHIELDED, SPLITTER,
+    // GHOST_PHANTOM, ELECTRIC_STORM) still count when they escape; BOMB was
+    // already exempt and MEGA_BOSS loops back instead of escaping.
+    private val bonusEscapeExemptTypes = setOf(
+        BalloonType.GOLDEN, BalloonType.GOLDEN_PIGGY, BalloonType.RAINBOW,
+        BalloonType.FREEZE, BalloonType.MULTIPLIER, BalloonType.HEART,
+        BalloonType.MYSTERY_GIFT
+    )
     private val internalBoosterCooldowns = mutableMapOf<String, Float>()
     private var lastPraiseTime = 0L
     private var lastComboFloatingTextTime = 0L
@@ -1132,7 +1143,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    // Pass 26: pause only from PLAYING. All current callers already
+    // guard on PLAYING (back handler, pause button, onAppBackgrounded),
+    // so this changes no live behaviour — it is hardening so a stray
+    // call can never flip a finished stage (GAMEOVER / LEVELCLEAR) back
+    // to PAUSED, or re-play the click + music-pause on an already
+    // paused game.
     fun pauseGame() {
+        if (_uiState.value.gameState != GameState.PLAYING) return
         sound.playClick()
         musicPlayer.pause()
         _uiState.update { it.copy(gameState = GameState.PAUSED) }
@@ -1414,6 +1432,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         val current = _uiState.value.timeLeft
                         if (current > 1) {
                             _uiState.update { it.copy(timeLeft = current - 1) }
+                            // Pass 25: final-seconds urgency — a soft tick
+                            // and a 15ms buzz as the clock lands on 5..1, so
+                            // the end of a stage is FELT as well as seen.
+                            // triggerVibration already honours the player's
+                            // vibration setting and hardware check.
+                            if (current - 1 in 1..5) {
+                                sound.playWheelTick()
+                                triggerVibration(15L)
+                            }
                         } else {
                             _uiState.update { it.copy(timeLeft = 0) }
                             checkGameEndOnTimer()
@@ -1738,7 +1765,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         currentScreenShake = 16f
                     } else {
                         it.remove()
-                        if (b.type != BalloonType.BOMB) {
+                        // Pass 25: bonus balloons (see bonusEscapeExemptTypes)
+                        // float away free — no miss, no life lost.
+                        if (b.type != BalloonType.BOMB && b.type !in bonusEscapeExemptTypes) {
                             onMissBalloon(b.x)
                         }
                     }
@@ -2389,7 +2418,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val damageText = "BOSS -1 HP! 👑 (${b.hp}/${b.maxHp})"
                 addFloatingText(b.x, b.y - 25f, damageText, Color(0xFFFFD700))
                 createParticleBurst(b.x, b.y, Color(0xFFFFD700), count = 8)
-                _uiState.update { it.copy(poppedCount = it.poppedCount + 1, score = it.score + 50) }
+                // Pass 25: a boss HIT is not a pop. This branch used to add
+                // +1 to poppedCount per hit — with 15-45 HP that handed the
+                // player up to roughly a third of the stage's pop goal (and
+                // it was farmable every time the boss swooped back) without
+                // popping a single balloon, and it never touched lifetime
+                // pops, so the two counters disagreed. Score still rewards
+                // the hit; only the boss's final pop (applyScoreAndPop in
+                // the MEGA_BOSS branch below) counts toward the goal.
+                _uiState.update { it.copy(score = it.score + 50) }
             } else {
                 addFloatingText(b.x, b.y - 15f, "HIT! 🛡️", Color(0xFF38BDF8))
                 createSparks(b.x, b.y, Color(0xFF4A90C4), count = 8)
@@ -2617,6 +2654,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 createLightningBolt(startX = b.x, startY = 0f, endX = b.x, endY = b.y)
                 addFloatingText(b.x, b.y, "THUNDER ZAP! ⚡", Color(0xFF38BDF8))
                 // Chain pop nearby balloons with lightning arcs
+                // Pass 26: chained balloons join the combo. Each chain pop
+                // increments the combo (and max combo) from the running
+                // value and hands it to applyScoreAndPop, so a storm that
+                // clears a cluster actually builds the streak instead of
+                // leaving it flat. Scoring is unchanged — every chained
+                // balloon still scores with the storm's comboMult — and the
+                // storm's own pop keeps its existing behaviour (like the
+                // other specials it does not advance the combo itself).
+                // The storm's final applyScoreAndPop below reads the
+                // chain-updated combo through its default, so it preserves
+                // the streak rather than overwriting it.
+                var chainCombo = _uiState.value.combo
+                var chainMaxCombo = _uiState.value.maxCombo
                 synchronized(balloons) {
                     for (other in balloons) {
                         if (!other.popped && other != b && hypot(other.x - b.x, other.y - b.y) <= 280f) {
@@ -2624,7 +2674,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 other.popped = true
                                 createLightningBolt(startX = b.x, startY = b.y, endX = other.x, endY = other.y)
                                 createParticleBurst(other.x, other.y, other.color, 8)
-                                applyScoreAndPop(other, comboMult)
+                                chainCombo++
+                                if (chainCombo > chainMaxCombo) chainMaxCombo = chainCombo
+                                applyScoreAndPop(other, comboMult, chainCombo, chainMaxCombo)
                             }
                         }
                     }

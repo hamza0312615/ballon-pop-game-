@@ -136,12 +136,41 @@ fun GamePlayScreen(
 ) {
     var resumeCountdown by remember { mutableStateOf<Int?>(null) }
 
+    // Pass 25: the 3-2-1-GO resume countdown was fully built (this state,
+    // the effect below, the overlay, the frame gating on the canvas) but
+    // nothing ever armed it — every resume path called onResume() directly,
+    // so it was dead code and play restarted instantly under the player's
+    // finger. Arming a resume now only starts the countdown; the effect
+    // calls onResume() for real when it reaches GO. The game stays PAUSED
+    // until then, so the stage timer (which ticks only in PLAYING) never
+    // burns during the countdown.
+    val beginResumeCountdown: () -> Unit = {
+        if (resumeCountdown == null) resumeCountdown = 3
+    }
+
     // In-game score counter scale punch when points land
     val scoreScale = remember { Animatable(1f) }
     LaunchedEffect(score) {
         if (score > 0) {
             scoreScale.snapTo(1.22f)
             scoreScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                )
+            )
+        }
+    }
+
+    // Pass 25: the countdown clock punches on each of the last 10 seconds.
+    // It already turns red at <=10s, but a static red number is easy to
+    // miss mid-play; the punch mirrors the score counter's spring above.
+    val timerScale = remember { Animatable(1f) }
+    LaunchedEffect(timeLeft) {
+        if (timeLeft in 1..10 && (gameMode == GameMode.CAMPAIGN || gameMode == GameMode.TIME_RUSH)) {
+            timerScale.snapTo(1.28f)
+            timerScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
@@ -512,6 +541,7 @@ fun GamePlayScreen(
 
                             Text(
                                 text = "${timeLeft}s",
+                                modifier = Modifier.scale(timerScale.value),
                                 fontFamily = Baloo2FontFamily,
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.ExtraBold,
@@ -995,19 +1025,24 @@ fun GamePlayScreen(
         }
 
         // Animated Resume 3-2-1-GO Countdown Overlay (Guarded against double-rendering during transitions)
-        if (resumeCountdown != null && !isTransitioningLevel && gameState == GameState.PLAYING) {
+        // Pass 25: no longer gated on PLAYING — the countdown runs while
+        // PAUSED (see beginResumeCountdown) and onResume fires at GO.
+        if (resumeCountdown != null && !isTransitioningLevel) {
             ResumeCountdownOverlay(count = resumeCountdown!!)
         }
 
         // Dialog Overlays (Paused, Victory, Failed)
         when (gameState) {
             GameState.PAUSED -> {
+                // Pass 25: while the resume countdown is armed, the pause
+                // card hides and the 3-2-1-GO overlay takes the screen.
+                if (resumeCountdown == null) {
                 // Game Paused Fullscreen Glass Overlay (Matching Image 1)
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(Color(0xD9060A18))
-                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { onResume() }
+                        .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { beginResumeCountdown() }
                         .testTag("pause_dialog_overlay"),
                     contentAlignment = Alignment.Center
                 ) {
@@ -1101,7 +1136,7 @@ fun GamePlayScreen(
                             // 1. RESUME — SUNSET
                             JewelButton(
                                 text = "RESUME",
-                                onClick = onResume,
+                                onClick = beginResumeCountdown,
                                 style = JewelButtonStyle.SUNSET,
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "resume_game_button",
@@ -1161,6 +1196,7 @@ fun GamePlayScreen(
                         }
                     }
                 }
+                }
             }
             GameState.LEVELCLEAR -> {
                 VictoryStageDialog(
@@ -1187,7 +1223,6 @@ fun GamePlayScreen(
                     userCoins = coins,
                     missedCount = missedCount,
                     maxMissesAllowed = maxMissesAllowed,
-                    timeLimit = timeLeft,
                     reason = gameOverReason,
                     assistUnlocked = assistUnlocked,
                     // Pass 18: endless modes get the endless fail dialog

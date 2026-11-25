@@ -498,7 +498,6 @@ fun FailedStageDialog(
     userCoins: Int,
     missedCount: Int = 0,
     maxMissesAllowed: Int = 4,
-    timeLimit: Int = 15,
     reason: GameOverReason = GameOverReason.TIME_EXPIRED,
     // Pass 8: kindness assist — true when this fail unlocked (or an earlier
     // fail already set) Popster's Help for this stage.
