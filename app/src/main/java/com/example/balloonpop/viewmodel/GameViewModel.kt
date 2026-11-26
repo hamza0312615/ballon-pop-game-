@@ -2453,6 +2453,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Pass 27: a bomb is a mistake, not a pop — handle it here and
+        // return BEFORE the combo/praise/crit section below. That section
+        // used to run for bombs too, so popping a bomb could fire a praise
+        // banner ("Great! 🔥"), a "COMBO Nx!" callout, candy praise, and
+        // even a crit +5🪙 roll, while the combo itself survived the blast
+        // (the next pop inside 750ms continued the old streak). A bomb now
+        // breaks the combo like a miss does, banks no energy, and pays no
+        // reward; only the life loss (never in ZEN), hit-stop, shake and
+        // burst remain.
+        if (b.type == BalloonType.BOMB) {
+            sound.playBomb()
+            // Pass 8 juice: a bomb detonation earns a beat of hit-stop.
+            hitStopRemaining = 0.06f
+            addFloatingText(b.x, b.y, "BOMB! 💥", Color(0xFFFF5C8A))
+            internalSkillEnergy = (internalSkillEnergy - 20f).coerceAtLeast(0f)
+            lastPopTime = 0L
+            val burstCount = when (_uiState.value.graphicsQuality) {
+                "ULTRA" -> 16
+                "BATTERY_SAVER" -> 6
+                else -> 10
+            }
+            createExplosionBurst(b.x, b.y, b.color, b.type, b.radius, count = burstCount)
+            if (_uiState.value.gameMode != GameMode.ZEN) {
+                val remainingLives = _uiState.value.lives - 1
+                _uiState.update { it.copy(lives = remainingLives, combo = 0, skillEnergy = internalSkillEnergy) }
+                if (remainingLives <= 0) {
+                    gameOver(GameOverReason.BOMB_DETONATION)
+                }
+            } else {
+                _uiState.update { it.copy(combo = 0, skillEnergy = internalSkillEnergy) }
+            }
+            return
+        }
+
         val now = System.currentTimeMillis()
         var newCombo = _uiState.value.combo
         if (now - lastPopTime < 750) {
@@ -2510,21 +2544,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         when (b.type) {
-            BalloonType.BOMB -> {
-                sound.playBomb()
-                // Pass 8 juice: a bomb detonation earns a beat of hit-stop.
-                hitStopRemaining = 0.06f
-                addFloatingText(b.x, b.y, "BOMB! 💥", Color(0xFFFF5C8A))
-                internalSkillEnergy = (internalSkillEnergy - 20f).coerceAtLeast(0f)
-                if (_uiState.value.gameMode != GameMode.ZEN) {
-                    val remainingLives = _uiState.value.lives - 1
-                    _uiState.update { it.copy(lives = remainingLives) }
-                    if (remainingLives <= 0) {
-                        gameOver(GameOverReason.BOMB_DETONATION)
-                        return
-                    }
-                }
-            }
+            // Pass 27: BOMB is handled by the early return before the combo
+            // section above — it must never reach the pop scoring below.
             BalloonType.FREEZE -> {
                 sound.playFreeze()
                 freezeTimeRemaining = 4.0f
@@ -2546,7 +2567,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(lives = currentLives + 1) }
                     addFloatingText(b.x, b.y, "+1 LIFE ❤️", Color(0xFFFF5C8A))
                 } else {
-                    addFloatingText(b.x, b.y, "+10 ❤️", Color(0xFFFF5C8A))
+                    // Pass 27: show the true earned points (10 x combo),
+                    // like the standard pop text does.
+                    addFloatingText(b.x, b.y, "+${b.type.points * comboMult} ❤️", Color(0xFFFF5C8A))
                 }
                 applyScoreAndPop(b, comboMult)
             }
@@ -2555,21 +2578,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val addedCoins = 5
                 val newCoins = _uiState.value.coins + addedCoins
                 repository.setCoins(newCoins)
-                addFloatingText(b.x, b.y, "+50 ⭐ +5🪙", Color(0xFFFFD700))
+                // Pass 27: the popup used to claim a flat +50 even when the
+                // combo/multiplier paid up to 5x that. Show the true points.
+                addFloatingText(b.x, b.y, "+${b.type.points * comboMult} ⭐ +5🪙", Color(0xFFFFD700))
                 applyScoreAndPop(b, comboMult)
             }
             BalloonType.RAINBOW -> {
                 sound.playRainbowPop()
                 val newCoins = _uiState.value.coins + 2
                 repository.setCoins(newCoins)
-                addFloatingText(b.x, b.y, "+30 🌈 +2🪙", Color(0xFFB388FF))
+                // Pass 27: show the true earned points, not a flat +30.
+                addFloatingText(b.x, b.y, "+${b.type.points * comboMult} 🌈 +2🪙", Color(0xFFB388FF))
                 applyScoreAndPop(b, comboMult)
             }
             BalloonType.FAST_ROCKET -> {
                 sound.playRocketSwoosh()
                 val newCoins = _uiState.value.coins + 3
                 repository.setCoins(newCoins)
-                addFloatingText(b.x, b.y, "SPEED BONUS! 🚀 +45", Color(0xFFFFB703))
+                // Pass 27: the label said +45 but this type pays 35 points —
+                // and the combo/multiplier scales it. Show the true points.
+                addFloatingText(b.x, b.y, "SPEED BONUS! 🚀 +${b.type.points * comboMult}", Color(0xFFFFB703))
                 applyScoreAndPop(b, comboMult)
             }
             BalloonType.SPLITTER -> {
@@ -2610,7 +2638,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playShieldCrack()
                 val newCoins = _uiState.value.coins + 3
                 repository.setCoins(newCoins)
-                addFloatingText(b.x, b.y, "ARMOR BROKEN! 🛡️ +35", Color(0xFFE2E8F0))
+                // Pass 27: the label said +35 but this type pays 45 points —
+                // and the combo/multiplier scales it. Show the true points.
+                addFloatingText(b.x, b.y, "ARMOR BROKEN! 🛡️ +${b.type.points * comboMult}", Color(0xFFE2E8F0))
                 applyScoreAndPop(b, comboMult)
             }
             BalloonType.MYSTERY_GIFT -> {
@@ -2639,7 +2669,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             BalloonType.GHOST_PHANTOM -> {
                 sound.playGhostChime()
-                addFloatingText(b.x, b.y, "GHOST POP! 👻 +40", Color(0xFFE2E8F0))
+                // Pass 27: show the true earned points, not a flat +40.
+                addFloatingText(b.x, b.y, "GHOST POP! 👻 +${b.type.points * comboMult}", Color(0xFFE2E8F0))
                 applyScoreAndPop(b, comboMult)
             }
             BalloonType.GOLDEN_PIGGY -> {
@@ -2689,7 +2720,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val newGems = _uiState.value.gems + 5
                 repository.setCoins(newCoins)
                 repository.setGems(newGems)
-                addFloatingText(b.x, b.y, "BOSS DEFEATED! 👑 +500", Color(0xFFFFD700))
+                // Pass 27: show the true earned points, not a flat +500.
+                addFloatingText(b.x, b.y, "BOSS DEFEATED! 👑 +${b.type.points * comboMult}", Color(0xFFFFD700))
                 _uiState.update { it.copy(coins = newCoins, gems = newGems) }
                 applyScoreAndPop(b, comboMult)
             }
