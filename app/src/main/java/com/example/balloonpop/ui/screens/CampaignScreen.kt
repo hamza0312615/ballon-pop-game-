@@ -49,6 +49,7 @@ import com.example.balloonpop.ui.theme.Baloo2FontFamily
 import com.example.balloonpop.ui.theme.CreamText
 import com.example.balloonpop.ui.theme.DesignTokens
 import com.example.balloonpop.ui.theme.HeroLimeBottom
+import com.example.balloonpop.ui.theme.HeroLimeText
 import com.example.balloonpop.ui.theme.HeroLimeTop
 import com.example.balloonpop.ui.theme.NunitoFontFamily
 import com.example.balloonpop.ui.theme.StageCurtainEdge
@@ -111,7 +112,7 @@ fun CampaignScreen(
     claimedStarMilestones: Set<Int> = emptySet(),
     coins: Int = 150,
     gems: Int = 10,
-    lives: Int = 5,
+    lives: Int = 3,
     winStreak: Int = 0,
     onSelectLevel: (Int, Set<String>) -> Unit,
     onClaimMilestoneChest: (Int) -> Unit = {},
@@ -278,6 +279,7 @@ fun CampaignScreen(
                 coins = coins,
                 gems = gems,
                 lives = lives,
+                maxLives = 3,
                 winStreak = winStreak,
                 onStreakClick = {
                     soundManager.playMenuClick()
@@ -300,7 +302,7 @@ fun CampaignScreen(
                             onClose()
                         },
                         style = JewelButtonStyle.PLUM,
-                        visualSize = 42.dp,
+                        visualSize = 44.dp,
                         iconSize = 20.dp,
                         contentDescription = "Back to Home",
                         testTag = "campaign_green_back_btn"
@@ -352,16 +354,17 @@ fun CampaignScreen(
                 // Star Chest Meter Pill at top-center
                 val chestLabel = when {
                     hasClaimableStarChest && nextStarMilestone != null ->
-                        "$totalStars stars - Chest READY!"
+                        "$totalStars ★ · Chest READY!"
                     nextStarMilestone != null ->
-                        "$totalStars stars - Chest at ${nextStarMilestone.starsRequired}"
+                        "$totalStars ★ · Chest at ${nextStarMilestone.starsRequired}"
                     else ->
-                        "$totalStars stars - All chests opened!"
+                        "$totalStars ★ · All chests opened!"
                 }
                 Row(
                     modifier = Modifier
                         .align(Alignment.TopCenter)
                         .padding(top = 8.dp)
+                        .defaultMinSize(minHeight = 48.dp)
                         .onGloballyPositioned { starChestBounds = it.boundsInRoot() }
                         .shadow(10.dp, DesignTokens.ShapePill, spotColor = ToyGold)
                         .clip(DesignTokens.ShapePill)
@@ -382,7 +385,7 @@ fun CampaignScreen(
                             if (activeCoachId == "mapstars") onDismissCoach("mapstars")
                             showStarRoadDialog = true
                         }
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                         .testTag("star_road_open_button"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -401,6 +404,23 @@ fun CampaignScreen(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    if (hasClaimableStarChest) {
+                        Box(
+                            modifier = Modifier
+                                .scale(heroPulse)
+                                .clip(DesignTokens.ShapePill)
+                                .background(HeroLimeTop)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "CLAIM",
+                                fontFamily = Baloo2FontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                color = HeroLimeText
+                            )
+                        }
+                    }
                 }
 
                 // Atmospheric Zone-Specific Floating Particle Overlay
@@ -427,7 +447,7 @@ fun CampaignScreen(
                             selectedLevelForDialog = currentUnlockedLevel
                         },
                         style = JewelButtonStyle.SUNSET,
-                        minHeight = 52.dp,
+                        minHeight = 56.dp,
                         leading = {
                             ToyIcon(
                                 glyph = ToyGlyph.PLAY,
@@ -672,7 +692,17 @@ private fun StarRoadToyDialog(
         ribbonText = "STAR CHESTS",
         subtitle = subtitle,
         closeTestTag = "star_road_close_button",
-        dialogTestTag = "star_road_dialog"
+        dialogTestTag = "star_road_dialog",
+        secondaryRowSlot = {
+            JewelButton(
+                text = "CLOSE",
+                onClick = onDismiss,
+                style = JewelButtonStyle.PLUM,
+                minHeight = 48.dp,
+                testTag = "star_road_bottom_close_btn",
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
     ) {
         LazyColumn(
             modifier = Modifier
@@ -777,7 +807,7 @@ private fun StarRoadToyDialog(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp)
+                                .height(8.dp)
                                 .clip(DesignTokens.ShapePill)
                                 .background(ToyVioletPanelDark)
                         ) {
@@ -819,7 +849,7 @@ private fun StarRoadToyDialog(
                                 text = "CLAIM",
                                 onClick = { onClaim(milestone) },
                                 style = JewelButtonStyle.SUNSET,
-                                minHeight = 40.dp,
+                                minHeight = 48.dp,
                                 testTag = "star_road_claim_${milestone.starsRequired}",
                                 modifier = Modifier.width(86.dp)
                             )

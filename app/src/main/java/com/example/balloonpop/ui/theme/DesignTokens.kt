@@ -47,15 +47,15 @@ object DesignTokens {
 
     // Text hierarchy
     val TextPrimary = Color(0xFFFFFFFF)
-    val TextSecondary = Color(0xFF94A3B8)
-    val TextMuted = Color(0xFF64748B)
+    val TextSecondary = CreamText.copy(alpha = 0.80f)
+    val TextMuted = Color(0xFFE9D8FF)
 
     // --- 2. Typography Scale (Strict 5 Sizes) ---
     val SizeH1 = 24.sp      // Titles & Big Banners
     val SizeH2 = 18.sp      // Section Headers & Card Titles
     val SizeBody = 14.sp    // Standard Body & Button text
     val SizeCaption = 11.sp // Labels, Subtitles, Badges
-    val SizeMicro = 9.sp    // Smallest tag chips & status pills
+    val SizeMicro = 11.sp   // Smallest tag chips & status pills
 
     // --- 3. Spacing Scale (4, 8, 12, 16, 24, 32 dp) ---
     val Space4 = 4.dp
@@ -90,10 +90,6 @@ object DesignTokens {
     val TypeTierBody = SizeBody    // Tier 2: body, buttons, card titles (use SizeH2 for card titles)
     val TypeTierCaption = SizeCaption // Tier 3: labels, badges, captions
 
-    // Primary CTA gradient (coral -> warm gold), the single hero-button look
-    val CtaGradient = Brush.horizontalGradient(
-        listOf(CoralPrimary, CoralPrimaryDark)
-    )
     val GoldGradient = Brush.verticalGradient(
         listOf(PrimaryBrandBright, PrimaryBrand, PrimaryBrandDark)
     )
@@ -151,17 +147,6 @@ object DesignTokens {
     val ElevationStrong = 16.dp
     val ElevationAmbient = 4.dp
     val ElevationActive = 12.dp
-
-    // Glassmorphic tokens
-    val GlassBgGradient = Brush.verticalGradient(
-        listOf(Color(0xD91E293B), Color(0xCC0F172A))
-    )
-    val GlassBorderGradient = Brush.verticalGradient(
-        listOf(Color(0x55FFFFFF), Color(0x18FFFFFF))
-    )
-    val GlassHighlightCrescent = Brush.verticalGradient(
-        listOf(Color(0x66FFFFFF), Color(0x00FFFFFF))
-    )
 
     // --- 6. Spring Specs for Micro-interactions ---
     val ButtonPressSpring = spring<Float>(

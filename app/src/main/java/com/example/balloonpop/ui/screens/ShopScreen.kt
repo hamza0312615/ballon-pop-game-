@@ -58,6 +58,7 @@ import com.example.balloonpop.ui.theme.CreamTextMuted
 import com.example.balloonpop.ui.theme.DesignTokens
 import com.example.balloonpop.ui.theme.DiamondBlue
 import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyCyanBottom
 import com.example.balloonpop.ui.theme.ToyCyanTop
 import com.example.balloonpop.ui.theme.ToyGoldHighlight
 import com.example.balloonpop.ui.theme.ToyGoldTop
@@ -84,12 +85,12 @@ enum class ShopTab(val label: String, val icon: ToyGlyph) {
     DIAMONDS("Packs", ToyGlyph.GEM)
 }
 
-private val ShopCardHeight = 290.dp
+private val ShopCardHeight = 300.dp
 private val ShopCardArtHeight = 76.dp
 private val ShopCardTitleHeight = 36.dp
 private val ShopCardSubtitleHeight = 50.dp
 private val ShopCardPricePillHeight = 24.dp
-private val ShopBuyButtonHeight = 46.dp
+private val ShopBuyButtonHeight = 48.dp
 
 /**
  * Pass 32 Step 8: Toybox Shop Screen.
@@ -188,6 +189,20 @@ fun ShopScreen(
                 }
             )
 
+            // Title Header
+            Text(
+                text = "SHOP",
+                fontFamily = Baloo2FontFamily,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+                color = CreamText,
+                letterSpacing = 1.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("shop_title_header")
+            )
+
             // 2. GOLD Jewel Watch Ad Banner
             val adCapReached = shopAdCoinsUsedToday >= 5
             JewelButtonContainer(
@@ -202,7 +217,7 @@ fun ShopScreen(
                 ToyIcon(glyph = ToyGlyph.PLAY, size = 16.dp, tint = Color.White)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Watch ad - +250 coins",
+                    text = "Watch ad · +250",
                     fontFamily = Baloo2FontFamily,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -210,18 +225,17 @@ fun ShopScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 CurrencyArt(type = "coin", modifier = Modifier.size(18.dp))
-                if (adCapReached) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "(5/5 today)",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF4A1900)
-                    )
-                }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "($shopAdCoinsUsedToday/5 today)",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (adCapReached) Color(0xFF4A1900) else Color(0xFFFFF7ED),
+                    maxLines = 1
+                )
             }
 
             // 3. Horizontal Toy Panel Category Pill Strip (9 tabs in Pass 32 order)
@@ -285,7 +299,8 @@ fun ShopScreen(
                                 BoosterToyCard(
                                     booster = booster,
                                     ownedCount = owned,
-                                    onBuy = { onBuyBooster(booster.id, false) }
+                                    onBuyWithCoins = { onBuyBooster(booster.id, false) },
+                                    onBuyWithGems = { onBuyBooster(booster.id, true) }
                                 )
                             }
                         }
@@ -656,7 +671,8 @@ private fun ShopCategoryPill(
 private fun BoosterToyCard(
     booster: InGameBooster,
     ownedCount: Int,
-    onBuy: () -> Unit
+    onBuyWithCoins: () -> Unit,
+    onBuyWithGems: () -> Unit
 ) {
     val accent = when (booster) {
         InGameBooster.THUNDER_STRIKE -> ToyCyanTop
@@ -754,21 +770,66 @@ private fun BoosterToyCard(
                 )
             }
 
-            // Price Pill with CurrencyArt
-            ShopCurrencyPricePill(
-                amountText = "${BoosterPrices.COIN_PRICE}",
-                currencyType = "coin"
-            )
+            // Price Pill summary with CurrencyArt
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ShopCurrencyPricePill(
+                    amountText = "${BoosterPrices.COIN_PRICE}",
+                    currencyType = "coin"
+                )
+                ShopCurrencyPricePill(
+                    amountText = "${BoosterPrices.GEM_PRICE}",
+                    currencyType = "gem"
+                )
+            }
 
-            // BUY button (GOLD)
-            JewelButton(
-                text = "BUY",
-                style = JewelButtonStyle.GOLD,
-                minHeight = ShopBuyButtonHeight,
-                testTag = "shop_buy_${booster.id}",
-                onClick = onBuy,
-                modifier = Modifier.fillMaxWidth()
-            )
+            // Dual BUY row: Coins (GOLD) and Gems (SKY)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                JewelButtonContainer(
+                    onClick = onBuyWithCoins,
+                    style = JewelButtonStyle.GOLD,
+                    minHeight = ShopBuyButtonHeight,
+                    shape = DesignTokens.ShapeButtonStory,
+                    testTag = "shop_buy_${booster.id}",
+                    modifier = Modifier.weight(1.15f)
+                ) {
+                    CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "${BoosterPrices.COIN_PRICE}",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+                JewelButtonContainer(
+                    onClick = onBuyWithGems,
+                    style = JewelButtonStyle.SKY,
+                    minHeight = ShopBuyButtonHeight,
+                    shape = DesignTokens.ShapeButtonStory,
+                    testTag = "shop_buy_gems_${booster.id}",
+                    modifier = Modifier.weight(0.85f)
+                ) {
+                    CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = "${BoosterPrices.GEM_PRICE}",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }
@@ -967,22 +1028,32 @@ private fun DiamondToyStoreCard(
                     primaryColor = DiamondBlue,
                     modifier = Modifier.size(50.dp)
                 )
-                val badge = if (pack.isAdReward) "FREE" else pack.bonusTag
+                val isComingSoon = !pack.isAdReward && pack.id != "coin_convert_pack"
+                val badge = when {
+                    isComingSoon -> "COMING SOON"
+                    pack.isAdReward -> "FREE"
+                    else -> pack.bonusTag
+                }
                 if (badge != null) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(6.dp)
                             .clip(DesignTokens.ShapePill)
-                            .background(ToyGoldTop)
+                            .background(if (isComingSoon) ToyVioletPanel else ToyGoldTop)
+                            .border(
+                                width = 1.dp,
+                                color = if (isComingSoon) ToyVioletPanelLight else ToyGoldHighlight,
+                                shape = DesignTokens.ShapePill
+                            )
                             .padding(horizontal = 7.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = badge,
                             fontFamily = Baloo2FontFamily,
-                            fontSize = 9.5.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.Black,
-                            color = Color(0xFF3E1900),
+                            color = if (isComingSoon) CreamText else Color(0xFF3E1900),
                             maxLines = 1
                         )
                     }
@@ -1027,6 +1098,7 @@ private fun DiamondToyStoreCard(
                 )
             }
 
+            val isComingSoon = !pack.isAdReward && pack.id != "coin_convert_pack"
             if (pack.isAdReward) {
                 ShopCurrencyPricePill(amountText = "1 FREE", currencyType = "gem")
             } else {
@@ -1034,13 +1106,23 @@ private fun DiamondToyStoreCard(
                     modifier = Modifier
                         .height(ShopCardPricePillHeight)
                         .clip(DesignTokens.ShapePill)
-                        .background(Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom)))
-                        .border(1.dp, ToyGoldHighlight, DesignTokens.ShapePill)
+                        .background(
+                            if (isComingSoon) {
+                                Brush.verticalGradient(listOf(ToyVioletPanel, ToyVioletPanelDark))
+                            } else {
+                                Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom))
+                            }
+                        )
+                        .border(
+                            width = 1.dp,
+                            color = if (isComingSoon) ToyVioletPanelLight else ToyGoldHighlight,
+                            shape = DesignTokens.ShapePill
+                        )
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = pack.priceTag,
+                        text = if (isComingSoon) "Store Soon" else pack.priceTag,
                         fontFamily = Baloo2FontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Black,
@@ -1053,12 +1135,14 @@ private fun DiamondToyStoreCard(
             val btnText = when {
                 pack.isAdReward -> "WATCH AD"
                 pack.id == "coin_convert_pack" -> "EXCHANGE"
-                else -> "BUY"
+                else -> "COMING SOON"
             }
             JewelButton(
                 text = btnText,
-                style = JewelButtonStyle.GOLD,
+                style = if (isComingSoon) JewelButtonStyle.PLUM else JewelButtonStyle.GOLD,
+                enabled = !isComingSoon,
                 minHeight = ShopBuyButtonHeight,
+                testTag = "shop_pack_${pack.id}",
                 onClick = onClaim,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1071,15 +1155,22 @@ private fun ShopCurrencyPricePill(
     amountText: String,
     currencyType: String
 ) {
+    val isGem = currencyType == "gem"
+    val pillBrush = if (isGem) {
+        Brush.verticalGradient(listOf(ToyCyanTop, ToyCyanBottom))
+    } else {
+        Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom))
+    }
+    val borderColor = if (isGem) ToyCyanTop else ToyGoldHighlight
     Row(
         modifier = Modifier
             .height(ShopCardPricePillHeight)
             .clip(DesignTokens.ShapePill)
-            .background(ToyVioletPanelDark)
-            .border(1.dp, ToyGoldTop.copy(alpha = 0.75f), DesignTokens.ShapePill)
-            .padding(horizontal = 10.dp),
+            .background(pillBrush)
+            .border(1.dp, borderColor, DesignTokens.ShapePill)
+            .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         CurrencyArt(type = currencyType, modifier = Modifier.size(14.dp))
         Text(
@@ -1087,7 +1178,7 @@ private fun ShopCurrencyPricePill(
             fontFamily = Baloo2FontFamily,
             fontSize = 12.sp,
             fontWeight = FontWeight.Black,
-            color = CreamText,
+            color = Color.White,
             maxLines = 1
         )
     }

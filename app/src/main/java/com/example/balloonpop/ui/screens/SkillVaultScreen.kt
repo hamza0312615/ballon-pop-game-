@@ -8,8 +8,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -190,7 +192,7 @@ fun SkillsListContent(
                         )
                     }
                     Text(
-                        text = "Your Hero Skill charges as you pop. At full charge, tap SKILL in a stage to unleash it.",
+                        text = "Your Hero Skill charges as you pop (up to Level 3). At 100%, tap SKILL in a stage to unleash it.",
                         fontFamily = NunitoFontFamily,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -270,8 +272,24 @@ private fun ToySkillCard(
                 ) {
                     SkillVaultArt(
                         skillId = skill.id,
-                        modifier = Modifier.size(40.dp)
+                        modifier = Modifier
+                            .size(40.dp)
+                            .alpha(if (isUnlocked) 1f else 0.50f)
                     )
+                    if (!isUnlocked) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(3.dp)
+                                .size(20.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(ToyVioletPanelDark.copy(alpha = 0.92f))
+                                .border(1.dp, ToyGoldTop, RoundedCornerShape(10.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            ToyIcon(glyph = ToyGlyph.LOCK, size = 11.dp, tint = ToyGoldHighlight)
+                        }
+                    }
                 }
 
                 Column(
@@ -322,7 +340,8 @@ private fun ToySkillCard(
                 }
             }
 
-            // Stats Strip
+            // Stats Strip (real PlayerSkill fields only)
+            val isMaxLevel = currentLevel >= skill.maxLevel
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -333,31 +352,40 @@ private fun ToySkillCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val cooldownSec = (skill.cooldownSeconds - currentLevel * 0.5f).coerceAtLeast(4f)
-                if (skill.id == "skill_freeze") {
-                    SkillStatLabel(text = "+75% slow", color = ToyLimeLight)
-                    SkillStatLabel(text = "Freeze ${3.5f + currentLevel * 0.5f}s", color = ToyCyanTop)
-                    SkillStatLabel(text = "CD ${cooldownSec}s", color = ToyGoldHighlight)
-                } else {
-                    SkillStatLabel(text = "+${10 + currentLevel * 5}% range", color = ToyLimeLight)
-                    SkillStatLabel(text = "+${8 + currentLevel * 4}% force", color = ToyGoldHighlight)
-                    SkillStatLabel(text = "CD ${cooldownSec}s", color = ToyCyanTop)
+                val effectLabel = when (skill.id) {
+                    "skill_freeze" -> "75% Slow"
+                    "skill_magnet" -> "Magnet Pull"
+                    "skill_shockwave" -> "Screen Clear"
+                    else -> "Drain ${skill.energyCostPerSec.toInt()}/s"
                 }
+                SkillStatLabel(
+                    text = "Level $currentLevel/${skill.maxLevel}",
+                    color = ToyLimeLight
+                )
+                SkillStatLabel(
+                    text = effectLabel,
+                    color = ToyGoldHighlight
+                )
+                SkillStatLabel(
+                    text = "CD ${skill.cooldownSeconds.toInt()}s",
+                    color = ToyCyanTop
+                )
             }
 
             // Action Row
+            val canAffordUnlock = userCoins >= skill.unlockCostCoins && userGems >= skill.unlockCostGems
+            val canUpgrade = !isMaxLevel && userCoins >= upgradeCostCoins && userGems >= upgradeCostGems
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!isUnlocked) {
-                    val canAfford = userCoins >= skill.unlockCostCoins && userGems >= skill.unlockCostGems
                     JewelButtonContainer(
                         onClick = onUnlock,
                         style = JewelButtonStyle.GOLD,
-                        enabled = canAfford,
-                        minHeight = 46.dp,
+                        enabled = canAffordUnlock,
+                        minHeight = 48.dp,
                         shape = DesignTokens.ShapeButtonStory,
                         testTag = "skill_unlock_${skill.id}",
                         modifier = Modifier.fillMaxWidth()
@@ -395,50 +423,77 @@ private fun ToySkillCard(
                         }
                     }
                 } else {
-                    val canUpgrade = userCoins >= upgradeCostCoins && userGems >= upgradeCostGems
-                    JewelButtonContainer(
-                        onClick = onUpgrade,
-                        style = JewelButtonStyle.GOLD,
-                        enabled = canUpgrade,
-                        minHeight = 46.dp,
-                        shape = DesignTokens.ShapeButtonStory,
-                        testTag = "skill_upgrade_${skill.id}",
-                        modifier = Modifier.weight(1.35f)
-                    ) {
-                        Text(
-                            text = "UPGRADE",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(
-                            text = "$upgradeCostCoins",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
-                        Spacer(modifier = Modifier.width(2.dp))
-                        Text(
-                            text = "$upgradeCostGems",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
-                        )
+                    if (isMaxLevel) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1.35f)
+                                .height(48.dp)
+                                .clip(DesignTokens.ShapeButtonStory)
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(ToyGoldTop.copy(alpha = 0.25f), ToyVioletPanelDark)
+                                    )
+                                )
+                                .border(1.5.dp, ToyGoldHighlight, DesignTokens.ShapeButtonStory)
+                                .testTag("skill_max_${skill.id}"),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ToyIcon(glyph = ToyGlyph.CROWN, size = 15.dp, tint = ToyGoldHighlight)
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "MAX LEVEL",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                color = ToyGoldHighlight
+                            )
+                        }
+                    } else {
+                        JewelButtonContainer(
+                            onClick = onUpgrade,
+                            style = JewelButtonStyle.GOLD,
+                            enabled = canUpgrade,
+                            minHeight = 48.dp,
+                            shape = DesignTokens.ShapeButtonStory,
+                            testTag = "skill_upgrade_${skill.id}",
+                            modifier = Modifier.weight(1.35f)
+                        ) {
+                            Text(
+                                text = "UPGRADE",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "$upgradeCostCoins",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(2.dp))
+                            Text(
+                                text = "$upgradeCostGems",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color.White
+                            )
+                        }
                     }
 
                     if (isEquipped) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .height(48.dp)
                                 .clip(DesignTokens.ShapeButtonStory)
                                 .background(
                                     Brush.verticalGradient(listOf(ToyLimeMid, ToyLimeShadow))
@@ -462,7 +517,7 @@ private fun ToySkillCard(
                         JewelButtonContainer(
                             onClick = onEquip,
                             style = JewelButtonStyle.PLUM,
-                            minHeight = 46.dp,
+                            minHeight = 48.dp,
                             shape = DesignTokens.ShapeButtonStory,
                             testTag = "skill_equip_${skill.id}",
                             modifier = Modifier.weight(1f)
@@ -477,6 +532,31 @@ private fun ToySkillCard(
                         }
                     }
                 }
+            }
+
+            // Shortfall caption when unlock or upgrade is unaffordable
+            val shortfallText = remember(isUnlocked, isMaxLevel, userCoins, userGems, upgradeCostCoins, upgradeCostGems) {
+                val reqCoins = if (!isUnlocked) skill.unlockCostCoins else if (!isMaxLevel) upgradeCostCoins else 0
+                val reqGems = if (!isUnlocked) skill.unlockCostGems else if (!isMaxLevel) upgradeCostGems else 0
+                val missingCoins = (reqCoins - userCoins).coerceAtLeast(0)
+                val missingGems = (reqGems - userGems).coerceAtLeast(0)
+                when {
+                    missingCoins > 0 && missingGems > 0 -> "Need $missingCoins more coins and $missingGems more gems"
+                    missingCoins > 0 -> "Need $missingCoins more coins"
+                    missingGems > 0 -> "Need $missingGems more gems"
+                    else -> null
+                }
+            }
+            if (shortfallText != null) {
+                Text(
+                    text = shortfallText,
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ToyGoldHighlight,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
     }

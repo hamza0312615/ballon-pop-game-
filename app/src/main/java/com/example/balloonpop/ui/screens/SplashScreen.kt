@@ -28,8 +28,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.balloonpop.audio.SoundManager
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
 import com.example.balloonpop.ui.theme.NunitoFontFamily
 import kotlinx.coroutines.delay
 import kotlin.math.cos
@@ -56,12 +56,8 @@ data class SplashBalloon(
 @Composable
 fun SplashScreen(
     onSplashFinished: () -> Unit,
-    onPopBalloon: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val soundManager = remember { SoundManager(context) }
-
     var progress by remember { mutableFloatStateOf(0f) }
     var currentTipIndex by remember { mutableIntStateOf(0) }
     var isReadyToStart by remember { mutableStateOf(false) }
@@ -76,14 +72,14 @@ fun SplashScreen(
         )
     }
 
-    // Interactive poppable floating balloons
+    // Ambient floating balloons
     var splashBalloons by remember {
         mutableStateOf(
             listOf(
                 SplashBalloon(1, 0.14f, 0.20f, 24f, Color(0xFFFF5D8F)),
                 SplashBalloon(2, 0.88f, 0.26f, 28f, Color(0xFF60A5FA)),
-                SplashBalloon(3, 0.16f, 0.36f, 32f, Color(0xFF1E1035)),
-                SplashBalloon(4, 0.82f, 0.40f, 26f, Color(0xFF3B1647)),
+                SplashBalloon(3, 0.16f, 0.36f, 32f, Color(0xFF7A3EAE)),
+                SplashBalloon(4, 0.82f, 0.40f, 26f, Color(0xFFC93A5E)),
                 SplashBalloon(5, 0.12f, 0.84f, 22f, Color(0xFFFF5D8F)),
                 SplashBalloon(6, 0.86f, 0.86f, 24f, Color(0xFFA78BFA)),
                 SplashBalloon(7, 0.30f, 0.16f, 16f, Color(0xFFFFC93C)),
@@ -227,7 +223,7 @@ fun SplashScreen(
                 )
             }
 
-            // Interactive/Ambient Floating Balloons
+            // Ambient Floating Balloons
             for (balloon in splashBalloons) {
                 if (balloon.isPopped) continue
                 val bx = balloon.xRatio * w
@@ -386,13 +382,19 @@ fun SplashScreen(
                 )
 
                 // Version Caption
+                val appContext = LocalContext.current
+                val versionName = remember(appContext) {
+                    runCatching {
+                        appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+                    }.getOrNull() ?: "1.5"
+                }
                 Text(
-                    text = "v1.5",
-                    fontFamily = Baloo2FontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFFFE29A).copy(alpha = 0.85f),
-                    letterSpacing = 1.sp,
+                    text = "v$versionName",
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CreamText.copy(alpha = 0.70f),
+                    letterSpacing = 0.5.sp,
                     modifier = Modifier.testTag("splash_version_caption")
                 )
             }

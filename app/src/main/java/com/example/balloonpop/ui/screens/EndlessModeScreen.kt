@@ -91,7 +91,7 @@ fun EndlessModeScreen(
                 title = "Classic Survival",
                 glyph = ToyGlyph.TARGET,
                 accent = ToyLimeMid,
-                ruleChips = listOf("3 lives", "5 misses"),
+                ruleChips = listOf("3 lives", "5 misses ends it"),
                 testTag = "mode_card_classic"
             ),
             EndlessDoorSpec(
@@ -99,7 +99,7 @@ fun EndlessModeScreen(
                 title = "Time Rush",
                 glyph = ToyGlyph.CLOCK,
                 accent = ToyGoldTop,
-                ruleChips = listOf("60 seconds", "Beat the clock"),
+                ruleChips = listOf("60 seconds", "Score attack"),
                 testTag = "mode_card_time_rush"
             ),
             EndlessDoorSpec(
@@ -107,7 +107,7 @@ fun EndlessModeScreen(
                 title = "Arcade Frenzy",
                 glyph = ToyGlyph.FLAME,
                 accent = ToyPinkTop,
-                ruleChips = listOf("Fast & wild", "Big combos"),
+                ruleChips = listOf("Fast & wild", "Bomb waves"),
                 testTag = "mode_card_arcade"
             ),
             EndlessDoorSpec(
@@ -331,7 +331,9 @@ private fun EndlessDoorCard(
                                 fontFamily = NunitoFontFamily,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = CreamText
+                                color = CreamText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }

@@ -37,6 +37,7 @@ import com.example.balloonpop.ui.theme.ToyGoldGlow
 import com.example.balloonpop.ui.theme.ToyGoldShelf
 import com.example.balloonpop.ui.theme.HeroLimeBottom
 import com.example.balloonpop.ui.theme.HeroLimeShelf
+import com.example.balloonpop.ui.theme.HeroLimeText
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
 import com.example.balloonpop.ui.theme.ZoneVisualTheme
 
@@ -163,7 +164,7 @@ fun ThemedLadderTileNode(
                     fontFamily = Baloo2FontFamily,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Black,
-                    color = if (isCleared) Color(0xFF381454) else Color.White,
+                    color = if (isCleared) Color(0xFF381454) else HeroLimeText,
                     textAlign = TextAlign.Center
                 )
             } else {
@@ -199,33 +200,30 @@ fun ThemedLadderTileNode(
                     .offset(x = 26.dp, y = (-26).dp)
             )
         } else {
-            // Objective glyph badge on zone stage 4 (palette), 5 (target), 7 (bomb)
-            val zonePos = ((stageNumber - 1) % 10) + 1
-            val objectiveGlyph = when (zonePos) {
-                4 -> ToyGlyph.PALETTE
-                5 -> ToyGlyph.TARGET
-                7 -> ToyGlyph.BOMB
-                else -> null
+            val recipe = remember(stageNumber) { com.example.balloonpop.model.StageRecipes.getRecipe(stageNumber) }
+            val objectiveSpec = when (recipe.objectiveType) {
+                com.example.balloonpop.model.StageObjectiveType.COLOUR_FOCUS -> ToyGlyph.PALETTE to Color(0xFFFF8FAB)
+                com.example.balloonpop.model.StageObjectiveType.NO_MISS_BONUS -> ToyGlyph.TARGET to ToyGold
+                com.example.balloonpop.model.StageObjectiveType.BOMB_SURVIVAL -> ToyGlyph.BOMB to Color(0xFFFF4D6D)
+                com.example.balloonpop.model.StageObjectiveType.STANDARD -> null
             }
-            if (objectiveGlyph != null) {
+            if (objectiveSpec != null) {
                 NodeCornerBadge(
-                    glyph = objectiveGlyph,
-                    tint = when (zonePos) {
-                        4 -> Color(0xFFFF8FAB)
-                        5 -> ToyGold
-                        else -> Color(0xFFFF4D6D)
-                    },
+                    glyph = objectiveSpec.first,
+                    tint = objectiveSpec.second,
                     bgColor = Color(0xFF3D165C),
+                    badgeSize = 16.dp,
+                    iconSize = 10.dp,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .offset(x = 26.dp, y = (-26).dp)
+                        .offset(x = (-24).dp, y = 22.dp)
                 )
             }
         }
 
-        // --- Beneath the orb: earned stars (cleared) or number pill (locked) ---
+        // --- Beneath the orb: earned stars (cleared) or minimal stage number (locked) ---
         if (isCleared) {
-            val earnedStars = if (stars in 1..3) stars else 3
+            val earnedStars = if (stars in 1..3) stars else 0
             Row(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -247,24 +245,16 @@ fun ThemedLadderTileNode(
                 }
             }
         } else if (!isUnlocked) {
-            Box(
+            Text(
+                text = "Stage $stageNumber",
+                fontFamily = Baloo2FontFamily,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color(0xFFFFF9F0).copy(alpha = 0.72f),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xCC3D165C))
-                    .border(1.dp, Color(0x887A3EAE), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 7.dp, vertical = 1.5.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "$stageNumber",
-                    fontFamily = Baloo2FontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFFF9F0).copy(alpha = 0.8f)
-                )
-            }
+            )
         }
     }
 }
@@ -274,18 +264,20 @@ private fun NodeCornerBadge(
     glyph: ToyGlyph,
     tint: Color,
     bgColor: Color,
+    badgeSize: androidx.compose.ui.unit.Dp = 22.dp,
+    iconSize: androidx.compose.ui.unit.Dp = 13.dp,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .size(22.dp)
+            .size(badgeSize)
             .shadow(4.dp, CircleShape)
             .clip(CircleShape)
             .background(bgColor)
             .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        ToyIcon(glyph = glyph, size = 13.dp, tint = tint)
+        ToyIcon(glyph = glyph, size = iconSize, tint = tint)
     }
 }
 
@@ -388,7 +380,7 @@ fun ThemedLadderActiveHeroNode(
                 fontFamily = Baloo2FontFamily,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Black,
-                color = Color(0xFF153B00),
+                color = HeroLimeText,
                 textAlign = TextAlign.Center
             )
         }
@@ -414,25 +406,23 @@ fun ThemedLadderActiveHeroNode(
                     .offset(x = 30.dp, y = (-30).dp)
             )
         } else {
-            val zonePos = ((stageNumber - 1) % 10) + 1
-            val objectiveGlyph = when (zonePos) {
-                4 -> ToyGlyph.PALETTE
-                5 -> ToyGlyph.TARGET
-                7 -> ToyGlyph.BOMB
-                else -> null
+            val recipe = remember(stageNumber) { com.example.balloonpop.model.StageRecipes.getRecipe(stageNumber) }
+            val objectiveSpec = when (recipe.objectiveType) {
+                com.example.balloonpop.model.StageObjectiveType.COLOUR_FOCUS -> ToyGlyph.PALETTE to Color(0xFFFF8FAB)
+                com.example.balloonpop.model.StageObjectiveType.NO_MISS_BONUS -> ToyGlyph.TARGET to ToyGold
+                com.example.balloonpop.model.StageObjectiveType.BOMB_SURVIVAL -> ToyGlyph.BOMB to Color(0xFFFF4D6D)
+                com.example.balloonpop.model.StageObjectiveType.STANDARD -> null
             }
-            if (objectiveGlyph != null) {
+            if (objectiveSpec != null) {
                 NodeCornerBadge(
-                    glyph = objectiveGlyph,
-                    tint = when (zonePos) {
-                        4 -> Color(0xFFFF8FAB)
-                        5 -> ToyGold
-                        else -> Color(0xFFFF4D6D)
-                    },
+                    glyph = objectiveSpec.first,
+                    tint = objectiveSpec.second,
                     bgColor = Color(0xFF3D165C),
+                    badgeSize = 16.dp,
+                    iconSize = 10.dp,
                     modifier = Modifier
                         .align(Alignment.Center)
-                        .offset(x = 30.dp, y = (-30).dp)
+                        .offset(x = (-28).dp, y = 24.dp)
                 )
             }
         }
@@ -462,7 +452,7 @@ fun ThemedLadderActiveHeroNode(
                 fontFamily = Baloo2FontFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black,
-                color = Color(0xFF153B00),
+                color = HeroLimeText,
                 letterSpacing = 0.5.sp
             )
         }

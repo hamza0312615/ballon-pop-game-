@@ -548,14 +548,14 @@ fun ToyPanelDialog(
                         glyph = ToyGlyph.CLOSE,
                         onClick = onDismiss,
                         style = JewelButtonStyle.BERRY,
-                        visualSize = 36.dp,
-                        iconSize = 16.dp,
+                        visualSize = 40.dp,
+                        iconSize = 18.dp,
                         shape = CircleShape,
                         contentDescription = "Close",
                         testTag = closeTestTag,
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .offset(x = 4.dp, y = if (ribbonText != null) 8.dp else (-6).dp)
+                            .offset(x = 4.dp, y = if (ribbonText != null) 6.dp else (-6).dp)
                     )
                 }
             }

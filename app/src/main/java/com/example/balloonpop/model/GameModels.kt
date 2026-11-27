@@ -74,7 +74,8 @@ data class Balloon(
     var ringCenterX: Float = 0f,
     var ringCenterY: Float = 0f,
     var ringTargetRadius: Float = 135f,
-    var isGoldRush: Boolean = false
+    var isGoldRush: Boolean = false,
+    val isFocusTarget: Boolean = false
 )
 
 enum class ParticleType {
@@ -371,7 +372,13 @@ object StageRecipes {
         // Position 9: HARD spike (STANDARD)
         // Position 10: CELEBRATION (STANDARD)
         val objectiveType = when (zoneStage) {
-            4 -> StageObjectiveType.COLOUR_FOCUS
+            // Pass 31 (review P1-16): Colour Focus used to debut at
+            // zone 1 stage 4 — the very stage that introduces bombs —
+            // so a brand-new player got two new rules at once on a
+            // +45% rate step. Zone 1 stage 4 is now bombs-only (one
+            // new idea per stage); Colour Focus debuts at zone 2
+            // stage 4 and stays there for every later zone.
+            4 -> if (zoneNumber >= 2) StageObjectiveType.COLOUR_FOCUS else StageObjectiveType.STANDARD
             5 -> StageObjectiveType.NO_MISS_BONUS
             7 -> StageObjectiveType.BOMB_SURVIVAL
             else -> StageObjectiveType.STANDARD
@@ -442,14 +449,24 @@ object StageRecipes {
                 SpawnFormation.MIXED_RAIN,
                 SpawnFormation.GOLD_RUSH
             )
-            role == StagePacingRole.MIX -> listOf(
-                SpawnFormation.CLUSTER,
-                SpawnFormation.STREAM,
-                SpawnFormation.BOMB_DODGE,
-                SpawnFormation.RING,
-                SpawnFormation.MIXED_RAIN,
-                SpawnFormation.GOLD_RUSH
-            )
+            role == StagePacingRole.MIX -> if (safeLvl >= 7) {
+                listOf(
+                    SpawnFormation.CLUSTER,
+                    SpawnFormation.STREAM,
+                    SpawnFormation.BOMB_DODGE,
+                    SpawnFormation.RING,
+                    SpawnFormation.MIXED_RAIN,
+                    SpawnFormation.GOLD_RUSH
+                )
+            } else {
+                listOf(
+                    SpawnFormation.CLUSTER,
+                    SpawnFormation.STREAM,
+                    SpawnFormation.RING,
+                    SpawnFormation.MIXED_RAIN,
+                    SpawnFormation.GOLD_RUSH
+                )
+            }
             else -> listOf(
                 SpawnFormation.CLUSTER,
                 SpawnFormation.STREAM,
@@ -473,10 +490,11 @@ object StageRecipes {
                 RecipeStats(target, time, misses, specials, goldChance)
             }
             StagePacingRole.MIX -> {
-                // Zone stages 4–6 "Mix": standard values
-                val baseTarget = (32 + (zoneNumber - 1) * 3 + (zoneStage - 4) * 4).coerceIn(32, 66)
+                // Zone stages 4–6 "Mix": standard values (Zone 1 starts gentler at 28 pops & 6 misses)
+                val baseStart = if (zoneNumber == 1) 28 else 32
+                val baseTarget = (baseStart + (zoneNumber - 1) * 3 + (zoneStage - 4) * 4).coerceIn(baseStart, 66)
                 val time = (48 + (zoneNumber / 5) * 2).coerceIn(48, 56)
-                val misses = 5
+                val misses = if (zoneNumber == 1) 6 else 5
                 val specials = 0.26f
                 val goldChance = 0.10f
                 RecipeStats(baseTarget, time, misses, specials, goldChance)
@@ -485,7 +503,11 @@ object StageRecipes {
                 // Zone stages 7–9 "Challenge": denser targets, more specials, slightly tighter time
                 val rawTarget = (46 + (zoneNumber - 1) * 3 + (zoneStage - 7) * 5).coerceIn(46, 84)
                 val time = (44 + (zoneNumber / 6) * 2).coerceIn(42, 50)
-                val misses = 4
+                val misses = when {
+                    zoneNumber <= 3 -> 7
+                    zoneNumber <= 8 -> 5
+                    else -> 4
+                }
                 val specials = if (zoneStage == 7) 0.55f else 0.42f
                 val goldChance = 0.12f
                 if (zoneStage == 7) {
@@ -493,14 +515,30 @@ object StageRecipes {
                     val survivalTarget = (rawTarget * 0.80f).roundToInt().coerceAtLeast(18)
                     RecipeStats(survivalTarget, time, misses, specials, goldChance)
                 } else if (zoneStage == 9) {
-                    // Pass 8 sawtooth retune: position 9 is the zone's SPIKE
-                    RecipeStats(
-                        (rawTarget * 1.05f).roundToInt(),
-                        (time * 0.9f).roundToInt(),
-                        misses, specials, goldChance
-                    )
+                    // Pass 8 sawtooth retune + Difficulty Pass: cap required rate at 1.0/s in zones 1-3,
+                    // 1.6/s in zones 4-8, keeping zones 9+ late-game spike intact.
+                    if (zoneNumber <= 3) {
+                        val spikedTarget = (rawTarget * 1.05f).roundToInt()
+                        val cappedTarget = minOf(spikedTarget, (time * 1.0f).toInt().coerceAtLeast(1))
+                        RecipeStats(cappedTarget, time, misses, specials, goldChance)
+                    } else if (zoneNumber <= 8) {
+                        val spikedTarget = (rawTarget * 1.05f).roundToInt()
+                        val cappedTarget = minOf(spikedTarget, (time * 1.6f).toInt().coerceAtLeast(1))
+                        RecipeStats(cappedTarget, time, misses, specials, goldChance)
+                    } else {
+                        RecipeStats(
+                            (rawTarget * 1.05f).roundToInt(),
+                            (time * 0.9f).roundToInt(),
+                            misses, specials, goldChance
+                        )
+                    }
                 } else {
-                    RecipeStats(rawTarget, time, misses, specials, goldChance)
+                    val stage8Target = if (zoneNumber <= 3) {
+                        minOf(rawTarget, (time * 1.0f).toInt().coerceAtLeast(1))
+                    } else {
+                        rawTarget
+                    }
+                    RecipeStats(stage8Target, time, misses, specials, goldChance)
                 }
             }
             StagePacingRole.CELEBRATION -> {
@@ -539,10 +577,16 @@ object StageRecipes {
         // beginner) and the timer is at least 60s (the recipe's Learn time
         // is 55s). Stage 1 also cannot be failed by misses (see
         // GameViewModel.onMissBalloon).
-        val finalTargetPops = if (safeLvl == 1) {
-            (scaledTargetPops * 0.65f).roundToInt().coerceAtLeast(5)
-        } else {
-            scaledTargetPops
+        val finalTargetPops = when {
+            safeLvl == 1 -> (scaledTargetPops * 0.65f).roundToInt().coerceAtLeast(5)
+            // Pass 31 (review P1-16): level 2 was 22 pops / 55s =
+            // 0.40 pops/sec — double level 1's 0.20/s, the steepest
+            // step in the whole game, on the second stage a new
+            // player ever plays. Trimmed to ~0.30/s (17 pops / 55s).
+            safeLvl == 2 -> (scaledTargetPops * 0.77f).roundToInt().coerceAtLeast(5)
+            objectiveType == StageObjectiveType.COLOUR_FOCUS && zoneNumber in 2..3 ->
+                (scaledTargetPops * 0.80f).roundToInt().coerceAtLeast(5)
+            else -> scaledTargetPops
         }
         val finalTimeLimit = if (safeLvl == 1) maxOf(scaledTimeLimit, 60) else scaledTimeLimit
 
@@ -1504,12 +1548,12 @@ object GameConstants {
             // branch never referenced targetPops before, so without this
             // it would silently have become far easier as targets grew.
             targetScore = if (isBossStage) {
-                ((1500 + lvl * 350) * recipe.durationScale).roundToInt()
+                ((900 + lvl * 220) * recipe.durationScale).roundToInt()
             } else {
-                (350f * recipe.durationScale).roundToInt() + recipe.targetPops * 30
+                (150f * recipe.durationScale).roundToInt() + recipe.targetPops * 18
             },
             timeLimit = recipe.timeLimit,
-            maxBombs = if (lvl < 4) 0 else if (isBossStage) (lvl / 8).coerceIn(2, 6) else (lvl / 10).coerceIn(1, 8),
+            maxBombs = if (lvl < 4) 0 else if (isBossStage) (lvl / 8).coerceIn(1, 6) else (lvl / 10).coerceIn(1, 8),
             rewardCoins = if (isBossStage) baseCoins + 1000 else baseCoins,
             rewardGems = baseGems,
             maxMissesAllowed = recipe.maxMisses
@@ -1540,8 +1584,10 @@ object GameConstants {
 
     val DEFAULT_QUESTS = listOf(
         // Rotating Daily Challenges
-        QuestItem("quest_pop_50", "Pop 40 Balloons", 40, 200, 1, QuestCategory.DAILY, "🎈",
-            description = "Pop 40 balloons in any mode. Every pop counts — campaign stages and endless runs alike."),
+        // Pass 30 (audit m2): id says 50, title/target said 40 — title
+        // and target are now 50 to match the id (and the description).
+        QuestItem("quest_pop_50", "Pop 50 Balloons", 50, 200, 1, QuestCategory.DAILY, "🎈",
+            description = "Pop 50 balloons in any mode. Every pop counts — campaign stages and endless runs alike."),
         QuestItem("quest_combo_5", "Reach 5x Combo", 5, 250, 2, QuestCategory.DAILY, "🔥",
             description = "Chain pops without missing to build a 5x combo multiplier in a single run."),
         QuestItem("quest_spin_wheel", "Spin the Daily Wheel", 1, 200, 2, QuestCategory.DAILY, "🎡",

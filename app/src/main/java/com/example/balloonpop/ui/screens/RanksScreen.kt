@@ -291,7 +291,7 @@ private fun LeaderboardRow(player: LeaderboardPlayer) {
                     text = "Level ${player.level}",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFCDB8EC)
+                    color = com.example.balloonpop.ui.theme.CreamTextMuted
                 )
             }
         }

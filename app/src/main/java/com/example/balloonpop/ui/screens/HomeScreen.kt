@@ -108,7 +108,7 @@ import com.example.balloonpop.ui.theme.ToyWoodHighlight
 fun HomeScreen(
     coins: Int = 1450,
     gems: Int = 320,
-    lives: Int = 5,
+    lives: Int = 3,
     currentLevel: Int = 1,
     zoneName: String = "Twilight Grove",
     zoneStars: Int = 0,

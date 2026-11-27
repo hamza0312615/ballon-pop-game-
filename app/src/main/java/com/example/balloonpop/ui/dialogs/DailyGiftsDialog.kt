@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
@@ -64,7 +65,7 @@ val DAILY_GIFTS_TRACK = listOf(
     DailyGiftDefinition(4, "Day 4", "150 Coins", "coin", "+150"),
     DailyGiftDefinition(5, "Day 5", "10 Gems", "gem", "+10"),
     DailyGiftDefinition(6, "Day 6", "250 Coins", "coin", "+250"),
-    DailyGiftDefinition(7, "Day 7", "Royal Chest", "chest", "500 Coins + 25 Gems + 5 Boosters")
+    DailyGiftDefinition(7, "Day 7", "Royal Chest", "chest", "500 coins + 25 gems + 5 boosters")
 )
 
 /**
@@ -106,7 +107,7 @@ fun DailyGiftsTrackContent(
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = "Streak reset - Day 1 is ready for you!",
+                    text = "Streak reset — start again with Day 1 today!",
                     fontFamily = NunitoFontFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
@@ -129,10 +130,12 @@ fun DailyGiftsTrackContent(
                     val def = DAILY_GIFTS_TRACK[d - 1]
                     val isClaimed = d < currentDay || (d == currentDay && !canClaimToday)
                     val isTodayClaimable = (d == currentDay && canClaimToday)
+                    val isLocked = d > currentDay
                     DayGiftCard(
                         def = def,
                         isClaimed = isClaimed,
                         isToday = isTodayClaimable,
+                        isLocked = isLocked,
                         pulseScale = if (isTodayClaimable) pulseScale else 1f,
                         onClick = { if (isTodayClaimable) onClaimToday() },
                         modifier = Modifier.weight(1f)
@@ -148,10 +151,12 @@ fun DailyGiftsTrackContent(
                     val def = DAILY_GIFTS_TRACK[d - 1]
                     val isClaimed = d < currentDay || (d == currentDay && !canClaimToday)
                     val isTodayClaimable = (d == currentDay && canClaimToday)
+                    val isLocked = d > currentDay
                     DayGiftCard(
                         def = def,
                         isClaimed = isClaimed,
                         isToday = isTodayClaimable,
+                        isLocked = isLocked,
                         pulseScale = if (isTodayClaimable) pulseScale else 1f,
                         onClick = { if (isTodayClaimable) onClaimToday() },
                         modifier = Modifier.weight(1f)
@@ -164,10 +169,12 @@ fun DailyGiftsTrackContent(
         val day7Def = DAILY_GIFTS_TRACK[6]
         val isDay7Claimed = currentDay == 7 && !canClaimToday
         val isDay7Today = currentDay == 7 && canClaimToday
+        val isDay7Locked = currentDay < 7
         Day7FeaturedCard(
             def = day7Def,
             isClaimed = isDay7Claimed,
             isToday = isDay7Today,
+            isLocked = isDay7Locked,
             pulseScale = if (isDay7Today) pulseScale else 1f,
             onClick = { if (isDay7Today) onClaimToday() }
         )
@@ -178,6 +185,7 @@ fun DailyGiftsTrackContent(
             JewelButton(
                 text = "CLAIM DAY $currentDay REWARD",
                 style = JewelButtonStyle.SUNSET,
+                minHeight = 48.dp,
                 onClick = onClaimToday,
                 testTag = "daily_gift_claim_button",
                 modifier = Modifier
@@ -186,9 +194,10 @@ fun DailyGiftsTrackContent(
             )
         } else {
             JewelButton(
-                text = "NEXT GIFT TOMORROW",
+                text = "COME BACK TOMORROW",
                 style = JewelButtonStyle.PLUM,
                 enabled = false,
+                minHeight = 48.dp,
                 onClick = {},
                 leading = {
                     ToyIcon(
@@ -237,6 +246,7 @@ private fun DayGiftCard(
     def: DailyGiftDefinition,
     isClaimed: Boolean,
     isToday: Boolean,
+    isLocked: Boolean = false,
     pulseScale: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -245,13 +255,14 @@ private fun DayGiftCard(
 
     val bgBrush = when {
         isToday -> Brush.verticalGradient(listOf(HeroLimeTop, HeroLimeBottom))
-        isClaimed -> ToyPanelInsetGradient
+        isClaimed || isLocked -> ToyPanelInsetGradient
         else -> Brush.verticalGradient(listOf(ToyVioletPanelLight, ToyVioletPanel))
     }
 
     val borderColor = when {
         isToday -> ToyGold
         isClaimed -> ToyVioletPanelLight.copy(alpha = 0.55f)
+        isLocked -> ToyVioletPanelLight.copy(alpha = 0.35f)
         else -> ToyVioletPanelLight
     }
 
@@ -265,16 +276,20 @@ private fun DayGiftCard(
             .clip(RoundedCornerShape(16.dp))
             .background(bgBrush)
             .border(if (isToday) 2.5.dp else 1.5.dp, borderColor, RoundedCornerShape(16.dp))
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .clickable(interactionSource = interaction, indication = null, enabled = isToday) { onClick() }
             .padding(6.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxSize()
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(if (isLocked) 0.65f else 1f)
         ) {
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
                 modifier = Modifier
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (isToday) Color(0x28000000) else ToyVioletPanelDark)
@@ -287,6 +302,9 @@ private fun DayGiftCard(
                     fontWeight = FontWeight.ExtraBold,
                     color = if (isToday) Color(0xFF1A4301) else CreamText
                 )
+                if (isLocked) {
+                    ToyIcon(glyph = ToyGlyph.LOCK, size = 10.dp, tint = CreamText.copy(alpha = 0.75f))
+                }
             }
 
             Box(
@@ -317,7 +335,7 @@ private fun DayGiftCard(
             Text(
                 text = if (isClaimed) "CLAIMED" else def.amountText,
                 fontFamily = Baloo2FontFamily,
-                fontSize = if (isClaimed) 10.sp else 13.sp,
+                fontSize = if (isClaimed) 11.sp else 13.sp,
                 fontWeight = FontWeight.Black,
                 color = if (isClaimed) ToyGold else textColor,
                 maxLines = 1
@@ -331,6 +349,7 @@ private fun Day7FeaturedCard(
     def: DailyGiftDefinition,
     isClaimed: Boolean,
     isToday: Boolean,
+    isLocked: Boolean = false,
     pulseScale: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -339,7 +358,7 @@ private fun Day7FeaturedCard(
 
     val bgBrush = when {
         isToday -> Brush.horizontalGradient(listOf(ToyVioletPanelLight, Color(0xFF8B47C7), ToyVioletPanelLight))
-        isClaimed -> ToyPanelInsetGradient
+        isClaimed || isLocked -> ToyPanelInsetGradient
         else -> Brush.horizontalGradient(listOf(ToyVioletPanel, ToyVioletPanelLight, ToyVioletPanel))
     }
 
@@ -350,13 +369,15 @@ private fun Day7FeaturedCard(
             .shadow(if (isToday) 10.dp else 4.dp, RoundedCornerShape(18.dp), spotColor = ToyGold)
             .clip(RoundedCornerShape(18.dp))
             .background(bgBrush)
-            .border(2.5.dp, ToyGold, RoundedCornerShape(18.dp))
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .border(2.5.dp, if (isLocked) ToyGold.copy(alpha = 0.5f) else ToyGold, RoundedCornerShape(18.dp))
+            .clickable(interactionSource = interaction, indication = null, enabled = isToday) { onClick() }
             .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isLocked) 0.72f else 1f),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -411,7 +432,7 @@ private fun Day7FeaturedCard(
                                 Text(
                                     text = "READY",
                                     fontFamily = Baloo2FontFamily,
-                                    fontSize = 10.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Black,
                                     color = Color(0xFF1A4301)
                                 )
@@ -428,16 +449,22 @@ private fun Day7FeaturedCard(
                 }
             }
 
-            if (isClaimed) {
-                Text(
-                    text = "CLAIMED",
-                    fontFamily = Baloo2FontFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    color = ToyGold
-                )
-            } else {
-                ToyIcon(glyph = ToyGlyph.CROWN, size = 22.dp, tint = ToyGold)
+            when {
+                isClaimed -> {
+                    Text(
+                        text = "CLAIMED",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        color = ToyGold
+                    )
+                }
+                isLocked -> {
+                    ToyIcon(glyph = ToyGlyph.LOCK, size = 20.dp, tint = CreamText.copy(alpha = 0.72f))
+                }
+                else -> {
+                    ToyIcon(glyph = ToyGlyph.CROWN, size = 22.dp, tint = ToyGold)
+                }
             }
         }
     }

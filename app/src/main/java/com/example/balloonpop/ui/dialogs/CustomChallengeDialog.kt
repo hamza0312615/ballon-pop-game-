@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -157,8 +158,14 @@ fun CustomChallengeDialog(
                 glyph = ToyGlyph.BALLOON,
                 label = "Target Balloons",
                 valueText = "$targetPops",
-                onDecrement = { targetPops = (targetPops - 2).coerceAtLeast(5) },
-                onIncrement = { targetPops = (targetPops + 2).coerceAtMost(150) },
+                onDecrement = {
+                    val step = if (targetPops > 30) 5 else 2
+                    targetPops = (targetPops - step).coerceAtLeast(5)
+                },
+                onIncrement = {
+                    val step = if (targetPops >= 30) 5 else 2
+                    targetPops = (targetPops + step).coerceAtMost(150)
+                },
                 minusTag = "custom_pops_minus",
                 plusTag = "custom_pops_plus"
             )
@@ -183,6 +190,7 @@ private fun PresetChip(
 ) {
     Box(
         modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
             .clip(DesignTokens.ShapePill)
             .background(if (isSelected) ToyOrangeTop else ToyVioletPanelDark)
             .border(
@@ -191,7 +199,7 @@ private fun PresetChip(
                 shape = DesignTokens.ShapePill
             )
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -249,7 +257,7 @@ private fun ChallengeStepperRow(
                 onClick = onDecrement,
                 contentDescription = "Decrease $label",
                 style = JewelButtonStyle.PLUM,
-                visualSize = 36.dp,
+                visualSize = 40.dp,
                 iconSize = 16.dp,
                 shape = CircleShape,
                 testTag = minusTag
@@ -268,7 +276,7 @@ private fun ChallengeStepperRow(
                 onClick = onIncrement,
                 contentDescription = "Increase $label",
                 style = JewelButtonStyle.GOLD,
-                visualSize = 36.dp,
+                visualSize = 40.dp,
                 iconSize = 16.dp,
                 shape = CircleShape,
                 testTag = plusTag

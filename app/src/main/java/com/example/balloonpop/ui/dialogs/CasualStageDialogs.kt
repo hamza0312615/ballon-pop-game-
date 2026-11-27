@@ -50,92 +50,6 @@ import com.example.balloonpop.ui.theme.ToyVioletPanelLight
 import kotlinx.coroutines.delay
 
 /**
- * Goal Banner Drop (Step 5) — replaces old StageIntroRibbon.
- * Displays objectiveSentence(recipe) on a Toy Panel ribbon, drops from top,
- * holds 1.6s, and slides back up.
- */
-@Composable
-fun StageIntroRibbon(
-    level: Int,
-    targetPops: Int,
-    targetScore: Int,
-    timeLimit: Int = 15,
-    maxMissesAllowed: Int = 4,
-    onDismiss: () -> Unit
-) {
-    var visible by remember { mutableStateOf(false) }
-    val recipe = remember(level) { StageRecipes.getRecipe(level.coerceAtLeast(1)) }
-    val goalLine = remember(level, targetPops) {
-        if (level > 0) objectiveSentence(recipe) else "Pop $targetPops balloons in ${timeLimit}s"
-    }
-
-    LaunchedEffect(level) {
-        visible = true
-        delay(1600L)
-        visible = false
-        delay(280L)
-        onDismiss()
-    }
-
-    AnimatedVisibility(
-        visible = visible,
-        enter = slideInVertically(initialOffsetY = { -it }) + fadeIn(),
-        exit = slideOutVertically(targetOffsetY = { -it }) + fadeOut()
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 74.dp, start = 16.dp, end = 16.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth(0.95f)
-                    .shadow(14.dp, DesignTokens.ShapeCardStory, spotColor = Color(0x66000000))
-                    .clip(DesignTokens.ShapeCardStory)
-                    .background(ToyPanelGradient)
-                    .border(2.dp, ToyGold, DesignTokens.ShapeCardStory)
-                    .clickable { onDismiss() }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(ToyPanelInsetGradient)
-                        .border(1.5.dp, ToyGold, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    ToyIcon(glyph = ToyGlyph.BALLOON, size = 20.dp, tint = ToyGold)
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    val zoneName = if (level > 0) {
-                        GameConstants.WORLD_ZONES.find { level in it.startLevel..it.endLevel }?.name ?: ""
-                    } else "Custom Challenge"
-                    Text(
-                        text = if (level > 0) "STAGE $level • $zoneName" else "CUSTOM CHALLENGE",
-                        fontFamily = NunitoFontFamily,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = ToyGold
-                    )
-                    Text(
-                        text = goalLine,
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        color = CreamText,
-                        lineHeight = 19.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
  * Victory Results Dialog — Pass 32 Step 6 (Toy Panel):
  * - Keeps confetti, sunburst, coin flight, star sequence, and count-ups
  * - "PERFECT!" ribbon variant when missedCount == 0
@@ -686,7 +600,7 @@ fun FailedStageDialog(
                     ) {
                         ToyIcon(glyph = ToyGlyph.SNOWFLAKE, size = 12.dp, tint = Color(0xFF3E1800))
                         Text(
-                            text = "with +10s & Freeze",
+                            text = "with +10s, -15% goal & Freeze",
                             fontFamily = Baloo2FontFamily,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Black,

@@ -78,7 +78,7 @@ val BalloonPopTypography = Typography(
     labelSmall = TextStyle(
         fontFamily = NunitoFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 10.sp,
+        fontSize = 11.sp,
         lineHeight = 14.sp
     )
 )

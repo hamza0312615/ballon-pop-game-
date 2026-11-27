@@ -122,10 +122,16 @@ fun PreGameStageDialog(
         label = "pregame_play_pulse"
     )
 
+    val lvlConfig = remember(level) {
+        GameConstants.CAMPAIGN_LEVELS.getOrNull(level - 1)
+    }
+    val rewardCoins = lvlConfig?.rewardCoins ?: 0
+    val rewardGems = lvlConfig?.rewardGems ?: 0
+
     ToyPanelDialog(
         onDismiss = onClose,
         ribbonText = "STAGE $level",
-        subtitle = currentZoneName,
+        subtitle = "of 200 · $currentZoneName",
         closeTestTag = "pregame_close_button",
         dialogTestTag = "stage_intro_dialog",
         heroSlot = {
@@ -231,7 +237,7 @@ fun PreGameStageDialog(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 2. Earned Stars + per-star score thresholds caption
+        // 2. Earned Stars + per-star score thresholds (Baloo 12sp) + Reward chips
         Row(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -245,13 +251,62 @@ fun PreGameStageDialog(
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "1 Star: Clear  •  2 Stars: ${String.format("%,d", targetScore)}  •  3 Stars: ${String.format("%,d", threeStarScore)}",
-            fontFamily = NunitoFontFamily,
+            text = "★ Clear · ★★ ${String.format("%,d", targetScore)} · ★★★ ${String.format("%,d", threeStarScore)}",
+            fontFamily = Baloo2FontFamily,
             fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = CreamText.copy(alpha = 0.82f),
+            fontSize = 12.sp,
+            color = CreamText.copy(alpha = 0.88f),
             textAlign = TextAlign.Center
         )
+
+        if (rewardCoins > 0 || rewardGems > 0) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (rewardCoins > 0) {
+                    Row(
+                        modifier = Modifier
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyPanelInsetGradient)
+                            .border(1.dp, ToyGold.copy(alpha = 0.65f), DesignTokens.ShapePill)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        com.example.balloonpop.ui.components.CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "+$rewardCoins",
+                            fontFamily = Baloo2FontFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            color = ToyGold
+                        )
+                    }
+                }
+                if (rewardGems > 0) {
+                    Row(
+                        modifier = Modifier
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyPanelInsetGradient)
+                            .border(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f), DesignTokens.ShapePill)
+                            .padding(horizontal = 10.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        com.example.balloonpop.ui.components.CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
+                        Text(
+                            text = "+$rewardGems",
+                            fontFamily = Baloo2FontFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            color = Color(0xFF9FD8EF)
+                        )
+                    }
+                }
+            }
+        }
 
         Spacer(modifier = Modifier.height(10.dp))
 
@@ -343,28 +398,60 @@ fun PreGameStageDialog(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 5. Zone Chest progress line
-        Row(
+        // 5. Zone Chest progress bar
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
                 .background(ToyVioletPanelDark.copy(alpha = 0.7f))
                 .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            ToyIcon(glyph = ToyGlyph.CHEST, size = 16.dp, tint = ToyGold)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(
-                text = "Zone Chest: $zoneStars / 30 stars in $currentZoneName",
-                fontFamily = NunitoFontFamily,
-                fontWeight = FontWeight.Bold,
-                fontSize = 11.sp,
-                color = CreamText.copy(alpha = 0.9f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    ToyIcon(glyph = ToyGlyph.CHEST, size = 16.dp, tint = ToyGold)
+                    Text(
+                        text = "Zone Chest · $currentZoneName",
+                        fontFamily = NunitoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 11.sp,
+                        color = CreamText.copy(alpha = 0.9f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "$zoneStars / 30",
+                    fontFamily = Baloo2FontFamily,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 12.sp,
+                    color = ToyGold
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(DesignTokens.ShapePill)
+                    .background(ToyVioletPanel)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((zoneStars.toFloat() / 30f).coerceIn(0f, 1f))
+                        .height(6.dp)
+                        .clip(DesignTokens.ShapePill)
+                        .background(Brush.horizontalGradient(listOf(ToyOrangeTop, ToyGold)))
+                )
+            }
         }
     }
 }
@@ -402,8 +489,8 @@ private fun PreGameStatPill(
             text = label,
             fontFamily = NunitoFontFamily,
             fontWeight = FontWeight.ExtraBold,
-            fontSize = 9.sp,
-            color = CreamText.copy(alpha = 0.72f),
+            fontSize = 11.sp,
+            color = CreamText.copy(alpha = 0.78f),
             maxLines = 1
         )
     }

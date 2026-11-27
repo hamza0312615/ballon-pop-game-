@@ -299,9 +299,9 @@ fun SettingsDialog(
                                     letterSpacing = 0.8.sp
                                 )
                                 val qualities = listOf(
-                                    Triple("ULTRA", "Ultra", "quality_btn_ultra"),
+                                    Triple("ULTRA", "Pretty", "quality_btn_ultra"),
                                     Triple("BALANCED", "Balanced", "quality_btn_balanced"),
-                                    Triple("BATTERY_SAVER", "Saver", "quality_btn_battery_saver")
+                                    Triple("BATTERY_SAVER", "Battery", "quality_btn_battery_saver")
                                 )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -312,7 +312,7 @@ fun SettingsDialog(
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .height(38.dp)
+                                                .height(48.dp)
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(if (selected) ToyLimeMid.copy(alpha = 0.25f) else ToyVioletPanel)
                                                 .border(
@@ -460,50 +460,69 @@ fun SettingsDialog(
                                     JewelButton(
                                         text = "Pop",
                                         style = JewelButtonStyle.PLUM,
-                                        minHeight = 40.dp,
+                                        minHeight = 48.dp,
                                         onClick = { previewSoundManager.playBalloonPop(BalloonType.STANDARD) },
                                         modifier = Modifier.weight(1f)
                                     )
                                     JewelButton(
                                         text = "Click",
                                         style = JewelButtonStyle.PLUM,
-                                        minHeight = 40.dp,
+                                        minHeight = 48.dp,
                                         onClick = { previewSoundManager.playMenuClick() },
                                         modifier = Modifier.weight(1f)
                                     )
                                     JewelButton(
                                         text = "Zap",
                                         style = JewelButtonStyle.PLUM,
-                                        minHeight = 40.dp,
+                                        minHeight = 48.dp,
                                         onClick = { previewSoundManager.playThunder() },
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
 
-                            // 6. About / Version
-                            Row(
+                            // 6. About / Version + Privacy Notice
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(Color(0xFF280C40))
                                     .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Balloon Pop Deluxe",
+                                        fontFamily = Baloo2FontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CreamText
+                                    )
+                                    val appContext = LocalContext.current
+                                    val versionName = remember(appContext) {
+                                        runCatching {
+                                            appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionName
+                                        }.getOrNull() ?: "1.5"
+                                    }
+                                    Text(
+                                        text = "v$versionName",
+                                        fontFamily = Baloo2FontFamily,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = ToyGoldHighlight
+                                    )
+                                }
                                 Text(
-                                    text = "Balloon Pop Deluxe",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = CreamText
-                                )
-                                Text(
-                                    text = "v1.5",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = ToyGoldHighlight
+                                    text = "This game collects no personal data — see the privacy policy.",
+                                    fontFamily = NunitoFontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CreamTextMuted,
+                                    modifier = Modifier.testTag("settings_privacy_notice")
                                 )
                             }
                         }
@@ -570,7 +589,7 @@ fun SettingsDialog(
                 ) {
                     ToyIcon(glyph = ToyGlyph.WARNING, size = 36.dp, tint = ToyBerryTop)
                     Text(
-                        text = "This permanently resets all stages, stars, coins, gems, boosters, skills, and cosmetics back to a fresh start.",
+                        text = "This permanently resets your coins, gems, hammers, frames, stars and records back to a fresh start.",
                         fontFamily = NunitoFontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,

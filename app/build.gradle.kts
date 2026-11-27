@@ -54,6 +54,7 @@ dependencies {
     implementation(libs.androidx.material.icons.extended)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.google.play.services.ads)
+    implementation(libs.google.user.messaging.platform)
 
     debugImplementation(libs.androidx.ui.tooling)
 }

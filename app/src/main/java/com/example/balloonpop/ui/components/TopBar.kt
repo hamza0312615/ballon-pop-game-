@@ -39,10 +39,10 @@ import com.example.balloonpop.ui.theme.StoryGold
 fun TopBar(
     coins: Int,
     gems: Int,
-    lives: Int = 5,
-    maxLives: Int = 5,
+    lives: Int = 3,
+    maxLives: Int = 3,
     onOpenShop: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: () -> Unit = {},
     modifier: Modifier = Modifier,
     showLives: Boolean = true,
     winStreak: Int = 0,
@@ -203,6 +203,7 @@ private fun ResourceSegment(
     Row(
         modifier = modifier
             .scale(pressScale)
+            .defaultMinSize(minHeight = 48.dp)
             .shadow(4.dp, DesignTokens.ShapePill, spotColor = Color(0x66000000))
             .clip(DesignTokens.ShapePill)
             .background(
@@ -223,7 +224,7 @@ private fun ResourceSegment(
                 onClick = onSegmentClick
             )
             .testTag(testTag)
-            .padding(horizontal = 6.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -252,30 +253,35 @@ private fun ResourceSegment(
         if (showAdd) {
             Spacer(modifier = Modifier.width(3.dp))
             Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clickable(onClick = onAddClick),
+                modifier = Modifier.size(22.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(19.dp)
-                        .scale(addPulse)
-                        .clip(CircleShape)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color(0xFFFFD166), StoryGold)
-                            )
-                        )
-                        .border(1.2.dp, Color(0xFFFFE9A8), CircleShape),
+                        .requiredSize(48.dp)
+                        .clickable(onClick = onAddClick),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add",
-                        tint = Color(0xFF2A1B4E),
-                        modifier = Modifier.size(12.dp)
-                    )
+                    Box(
+                        modifier = Modifier
+                            .size(19.dp)
+                            .scale(addPulse)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFFFFD166), StoryGold)
+                                )
+                            )
+                            .border(1.2.dp, Color(0xFFFFE9A8), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add",
+                            tint = Color(0xFF2A1B4E),
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
                 }
             }
         }

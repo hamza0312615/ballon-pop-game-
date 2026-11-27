@@ -212,7 +212,14 @@ fun QuestsScreen(
                     }
                 }
 
-                items(dailyMissions, key = { "daily_${it.slotIndex}_${it.def.id}" }) { mission ->
+                val sortedDailyMissions = dailyMissions.sortedBy {
+                    when {
+                        it.canClaim -> 0
+                        !it.claimed -> 1
+                        else -> 2
+                    }
+                }
+                items(sortedDailyMissions, key = { "daily_${it.slotIndex}_${it.def.id}" }) { mission ->
                     DailyMissionCard(
                         mission = mission,
                         onClaim = { onClaimDailyMission(mission.slotIndex) }
@@ -272,7 +279,16 @@ fun QuestsScreen(
                         }
                     }
 
-                    items(achievements, key = { "ach_${it.id}" }) { achievement ->
+                    val sortedAchievements = achievements.sortedBy { ach ->
+                        val prog = onAchievementProgress(ach).coerceAtMost(ach.target)
+                        val claimed = claimedAchievements.contains(ach.id)
+                        when {
+                            prog >= ach.target && !claimed -> 0
+                            !claimed -> 1
+                            else -> 2
+                        }
+                    }
+                    items(sortedAchievements, key = { "ach_${it.id}" }) { achievement ->
                         val progress = onAchievementProgress(achievement).coerceAtMost(achievement.target)
                         AchievementItemCard(
                             achievement = achievement,
@@ -371,7 +387,7 @@ private fun DailyMissionCard(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = CreamText,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
 
@@ -405,7 +421,7 @@ private fun DailyMissionCard(
                     Text(
                         text = "${mission.progress}/${mission.def.target}",
                         fontFamily = Baloo2FontFamily,
-                        fontSize = 12.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Black,
                         color = CreamText.copy(alpha = 0.85f)
                     )
@@ -474,7 +490,7 @@ private fun DailyMissionCard(
                             Text(
                                 text = "CLAIMED",
                                 fontFamily = Baloo2FontFamily,
-                                fontSize = 10.sp,
+                                fontSize = 11.sp,
                                 fontWeight = FontWeight.Black,
                                 color = ToyGold
                             )
@@ -486,9 +502,18 @@ private fun DailyMissionCard(
                         text = "CLAIM",
                         onClick = onClaim,
                         style = JewelButtonStyle.SUNSET,
-                        minHeight = 42.dp,
+                        minHeight = 48.dp,
                         testTag = "claim_daily_mission_${mission.slotIndex}",
-                        modifier = Modifier.width(86.dp)
+                        modifier = Modifier.width(88.dp)
+                    )
+                }
+                else -> {
+                    Text(
+                        text = "IN PROGRESS",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = CreamText.copy(alpha = 0.65f)
                     )
                 }
             }
@@ -517,14 +542,41 @@ private fun LegacyClaimableQuestCard(
             ) {
                 QuestIconArt(questId = quest.id, modifier = Modifier.size(26.dp))
             }
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = quest.title,
-                    fontFamily = Baloo2FontFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = CreamText
-                )
+            val questBadge = if (quest.rewardGems > 0 || quest.rewardCoins >= 200) "BIG QUEST" else "QUEST"
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyVioletPanelDark)
+                            .border(1.dp, ToyGold.copy(alpha = 0.8f), DesignTokens.ShapePill)
+                            .padding(horizontal = 6.dp, vertical = 1.dp)
+                    ) {
+                        Text(
+                            text = questBadge,
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            color = ToyGold
+                        )
+                    }
+                    Text(
+                        text = quest.title,
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = CreamText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -555,9 +607,9 @@ private fun LegacyClaimableQuestCard(
                 text = "CLAIM",
                 onClick = onClaim,
                 style = JewelButtonStyle.SUNSET,
-                minHeight = 42.dp,
+                minHeight = 48.dp,
                 testTag = "claim_legacy_quest_${quest.id}",
-                modifier = Modifier.width(86.dp)
+                modifier = Modifier.width(88.dp)
             )
         }
     }
@@ -686,7 +738,7 @@ private fun AchievementItemCard(
                 Text(
                     text = "$currentProgress / ${achievement.target}",
                     fontFamily = Baloo2FontFamily,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
                     color = CreamText.copy(alpha = 0.85f)
                 )
@@ -716,7 +768,7 @@ private fun AchievementItemCard(
                             text = "CLAIM",
                             onClick = onClaim,
                             style = JewelButtonStyle.SUNSET,
-                            minHeight = 40.dp,
+                            minHeight = 48.dp,
                             testTag = "claim_achievement_${achievement.id}",
                             modifier = Modifier.width(92.dp)
                         )

@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -151,34 +152,69 @@ fun WorldMapZoneOverviewDialog(
                         text = "Stages ${zone.startLevel}-${zone.endLevel}",
                         fontFamily = NunitoFontFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 10.sp,
-                        color = CreamText.copy(alpha = 0.72f),
+                        fontSize = 11.sp,
+                        color = CreamText.copy(alpha = 0.78f),
                         maxLines = 1
                     )
 
-                    Spacer(modifier = Modifier.height(5.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
 
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ToyVioletPanelDark)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .fillMaxWidth()
+                            .defaultMinSize(minWidth = 84.dp, minHeight = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                when {
+                                    isSelected -> HeroLimeTop.copy(alpha = 0.22f)
+                                    isUnlocked -> ToyVioletPanelDark
+                                    else -> ToyVioletPanelDark.copy(alpha = 0.7f)
+                                }
+                            )
+                            .border(
+                                width = 1.dp,
+                                color = when {
+                                    isSelected -> HeroLimeTop
+                                    isUnlocked -> ToyGold.copy(alpha = 0.6f)
+                                    else -> ToyVioletPanelLight.copy(alpha = 0.4f)
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                             .testTag("enter_zone_btn_$index"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         ToyIcon(
-                            glyph = if (isUnlocked) ToyGlyph.STAR else ToyGlyph.LOCK,
-                            size = 12.dp,
-                            tint = if (isUnlocked) ToyGold else CreamText.copy(alpha = 0.6f)
+                            glyph = when {
+                                isSelected -> ToyGlyph.CHECK
+                                isUnlocked -> ToyGlyph.STAR
+                                else -> ToyGlyph.LOCK
+                            },
+                            size = 13.dp,
+                            tint = when {
+                                isSelected -> HeroLimeTop
+                                isUnlocked -> ToyGold
+                                else -> CreamText.copy(alpha = 0.6f)
+                            }
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (isUnlocked) "$zoneStars / 30" else "Locked",
+                            text = when {
+                                isSelected -> "ON MAP · $zoneStars/30"
+                                isUnlocked -> "ENTER · $zoneStars/30"
+                                else -> "Locked"
+                            },
                             fontFamily = Baloo2FontFamily,
                             fontWeight = FontWeight.Black,
                             fontSize = 11.sp,
-                            color = if (isUnlocked) ToyGold else CreamText.copy(alpha = 0.7f)
+                            color = when {
+                                isSelected -> HeroLimeTop
+                                isUnlocked -> ToyGold
+                                else -> CreamText.copy(alpha = 0.7f)
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }

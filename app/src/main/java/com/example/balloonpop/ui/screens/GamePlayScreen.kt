@@ -283,6 +283,11 @@ fun GamePlayScreen(
     val showHeartsHud = gameMode == GameMode.CLASSIC ||
         (gameMode == GameMode.CAMPAIGN && (objectiveType == StageObjectiveType.BOMB_SURVIVAL || currentLevel >= 2 || lives < 3))
 
+    val isBossStage = (currentLevel % 10 == 0 && gameMode == GameMode.CAMPAIGN)
+    val activeBoss = balloons.find { it.type == BalloonType.MEGA_BOSS && !it.popped }
+    val isBossBarVisible = isBossStage && gameState == GameState.PLAYING && activeBoss != null
+    val topBannerPadding = if (isBossBarVisible) 152.dp else 104.dp
+
     Box(modifier = modifier.fillMaxSize()) {
         // 1. High-performance isolated Game Canvas
         GameCanvas(
@@ -365,6 +370,7 @@ fun GamePlayScreen(
                     // LEFT: Promoted Goal Pill (Colour Focus 18dp dots + Balloon glyph + Baloo Black 20sp + Goal bar INSIDE + Objective glyph chip)
                     Column(
                         modifier = Modifier
+                            .width(IntrinsicSize.Max)
                             .onGloballyPositioned { goalPillBounds = it.boundsInRoot() }
                             .clip(RoundedCornerShape(16.dp))
                             .background(ToyPanelInsetGradient)
@@ -416,7 +422,8 @@ fun GamePlayScreen(
                             )
                             Box(
                                 modifier = Modifier
-                                    .width(106.dp)
+                                    .fillMaxWidth()
+                                    .widthIn(min = 96.dp)
                                     .height(7.dp)
                                     .clip(DesignTokens.ShapePill)
                                     .background(ToyVioletPanelDark)
@@ -533,7 +540,7 @@ fun GamePlayScreen(
                             glyph = ToyGlyph.PAUSE,
                             onClick = onPause,
                             style = JewelButtonStyle.PLUM,
-                            visualSize = 40.dp,
+                            visualSize = 44.dp,
                             iconSize = 18.dp,
                             shape = CircleShape,
                             contentDescription = "Pause",
@@ -638,10 +645,8 @@ fun GamePlayScreen(
                 }
             }
 
-            // Active Boss Battle Health Bar (Boss glyph at left + "BOSS" tag)
-            val isBossStage = (currentLevel % 10 == 0 && gameMode == GameMode.CAMPAIGN)
-            val activeBoss = balloons.find { it.type == BalloonType.MEGA_BOSS && !it.popped }
-            if (isBossStage && gameState == GameState.PLAYING && activeBoss != null) {
+            // Active Boss Battle Health Bar (anchored directly below fixed HUD strip)
+            if (isBossBarVisible && activeBoss != null) {
                 BossBattleHealthBar(
                     currentHp = activeBoss.hp,
                     maxHp = activeBoss.maxHp,
@@ -659,7 +664,7 @@ fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 104.dp, start = 16.dp, end = 16.dp)
+                .padding(top = topBannerPadding, start = 16.dp, end = 16.dp)
         ) {
             Row(
                 modifier = Modifier
@@ -694,7 +699,7 @@ fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 104.dp)
+                .padding(top = topBannerPadding)
         ) {
             Row(
                 modifier = Modifier
@@ -734,7 +739,7 @@ fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 104.dp)
+                .padding(top = topBannerPadding)
         ) {
             Row(
                 modifier = Modifier
@@ -765,7 +770,7 @@ fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 104.dp)
+                .padding(top = topBannerPadding)
         ) {
             Row(
                 modifier = Modifier
@@ -796,7 +801,7 @@ fun GamePlayScreen(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .statusBarsPadding()
-                .padding(top = 104.dp)
+                .padding(top = topBannerPadding)
         ) {
             Box(
                 modifier = Modifier
@@ -894,7 +899,7 @@ fun GamePlayScreen(
                 val bombCount = boosterCounts["booster_color_bomb"] ?: 3
                 val bombCd = boosterCooldowns["booster_color_bomb"] ?: 0f
                 GameOrbButton(
-                    icon = ToyGlyph.BOMB,
+                    icon = ToyGlyph.SPARKLE,
                     label = "COLOR BOMB",
                     count = bombCount,
                     coins = coins,
@@ -1173,35 +1178,66 @@ fun GamePlayScreen(
                                 }
                             )
 
-                            // 3. RESTART — PLUM
+                            // 3. RESTART — PLUM (two-step inline confirm)
+                            var confirmRestart by remember { mutableStateOf(false) }
+                            var confirmQuit by remember { mutableStateOf(false) }
+                            LaunchedEffect(confirmRestart) {
+                                if (confirmRestart) {
+                                    delay(3000L)
+                                    confirmRestart = false
+                                }
+                            }
+                            LaunchedEffect(confirmQuit) {
+                                if (confirmQuit) {
+                                    delay(3000L)
+                                    confirmQuit = false
+                                }
+                            }
+
                             JewelButton(
-                                text = "RESTART",
-                                onClick = onRestart,
-                                style = JewelButtonStyle.PLUM,
+                                text = if (confirmRestart) "SURE?" else "RESTART",
+                                onClick = {
+                                    if (confirmRestart) {
+                                        confirmRestart = false
+                                        onRestart()
+                                    } else {
+                                        confirmRestart = true
+                                        confirmQuit = false
+                                    }
+                                },
+                                style = if (confirmRestart) JewelButtonStyle.BERRY else JewelButtonStyle.PLUM,
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "restart_game_button",
                                 leading = {
                                     ToyIcon(
                                         glyph = ToyGlyph.REFRESH,
                                         size = 18.dp,
-                                        tint = ToyGold,
+                                        tint = if (confirmRestart) Color.White else ToyGold,
                                         modifier = Modifier.padding(end = 8.dp)
                                     )
                                 }
                             )
 
-                            // 4. QUIT TO MAP — PLUM
+                            // 4. QUIT TO MAP — PLUM (two-step inline confirm)
                             JewelButton(
-                                text = "QUIT TO MAP",
-                                onClick = if (gameMode == GameMode.CAMPAIGN) onStageMenu else onQuitToMenu,
-                                style = JewelButtonStyle.PLUM,
+                                text = if (confirmQuit) "SURE?" else "QUIT TO MAP",
+                                onClick = {
+                                    if (confirmQuit) {
+                                        confirmQuit = false
+                                        if (gameMode == GameMode.CAMPAIGN) onStageMenu() else onQuitToMenu()
+                                    } else {
+                                        confirmQuit = true
+                                        confirmRestart = false
+                                    }
+                                },
+                                style = if (confirmQuit) JewelButtonStyle.BERRY else JewelButtonStyle.PLUM,
                                 modifier = Modifier.fillMaxWidth(),
                                 testTag = "quit_game_button",
                                 leading = {
                                     ToyIcon(
                                         glyph = ToyGlyph.MAP,
                                         size = 18.dp,
-                                        tint = ToyGold,
+                                        tint = if (confirmQuit) Color.White else ToyGold,
                                         modifier = Modifier.padding(end = 8.dp)
                                     )
                                 }
@@ -1293,6 +1329,7 @@ fun GamePlayScreen(
                 onAnimationFinished = onFinishLevelTransition
             )
         }
+
     }
 }
 
@@ -1434,7 +1471,7 @@ private fun BoosterBuyDialog(
     val price = BoosterPrices.COIN_PRICE
     val canAfford = coins >= price
     val glyph = when (booster) {
-        InGameBooster.COLOR_BOMB -> ToyGlyph.BOMB
+        InGameBooster.COLOR_BOMB -> ToyGlyph.SPARKLE
         InGameBooster.THUNDER_STRIKE -> ToyGlyph.BOLT
         InGameBooster.FREEZE_BLIZZARD -> ToyGlyph.SNOWFLAKE
         InGameBooster.HAMMER_SMASH -> ToyGlyph.HAMMER
@@ -1462,7 +1499,7 @@ private fun BoosterBuyDialog(
                 text = "NOT NOW",
                 onClick = onDismiss,
                 style = JewelButtonStyle.PLUM,
-                minHeight = 44.dp,
+                minHeight = 48.dp,
                 testTag = "booster_buy_cancel_button",
                 modifier = Modifier.fillMaxWidth()
             )
@@ -1488,6 +1525,14 @@ private fun BoosterBuyDialog(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = CreamText.copy(alpha = 0.85f)
+            )
+            Text(
+                text = booster.description,
+                fontFamily = NunitoFontFamily,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = CreamText,
+                textAlign = TextAlign.Center
             )
             Row(
                 modifier = Modifier
@@ -1560,7 +1605,7 @@ private fun SkillPowerUpButton(
     skillCooldownRemaining: Float,
     onActivateSkill: () -> Unit
 ) {
-    val isReady = skillCooldownRemaining <= 0f && skillEnergy >= 95f
+    val isReady = skillCooldownRemaining <= 0f && skillEnergy >= 100f
     val chargeFraction = (skillEnergy / 100f).coerceIn(0f, 1f)
 
     val infiniteTransition = rememberInfiniteTransition(label = "skill_pulse")
@@ -1590,6 +1635,17 @@ private fun SkillPowerUpButton(
         "skill_golden" -> ToyGlyph.STAR
         else -> ToyGlyph.FLAME
     }
+    // Pass 31 (review P0-4): the button used to be disabled until
+    // ready — tapping it early did literally nothing, and it carried
+    // no name. It now stays tappable and answers an early tap with a
+    // short hint pill (auto-hidden), and carries its name label below.
+    var hintText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(hintText) {
+        if (hintText != null) {
+            delay(1600L)
+            hintText = null
+        }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1597,13 +1653,48 @@ private fun SkillPowerUpButton(
         modifier = Modifier
             .scale(pressScale * readyScale)
             .clickable(
-                enabled = isReady,
                 interactionSource = interactionSource,
                 indication = null,
-                onClick = onActivateSkill
+                onClick = {
+                    if (isReady) {
+                        onActivateSkill()
+                    } else {
+                        hintText = if (skillCooldownRemaining > 0f) {
+                            "Skill recharging…"
+                        } else {
+                            "Not charged yet — pop more balloons!"
+                        }
+                    }
+                }
             )
             .testTag("skill_action_button")
     ) {
+        // Fixed-min-height hint slot so button stays steady and wraps cleanly
+        Box(
+            modifier = Modifier.defaultMinSize(minHeight = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            if (hintText != null) {
+                Box(
+                    modifier = Modifier
+                        .widthIn(max = 220.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(Color(0xE60F172A))
+                        .border(1.dp, Color(0xFFFFD166), RoundedCornerShape(9.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = hintText ?: "",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFFFFD166),
+                        maxLines = 2,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+
         Box(
             modifier = Modifier.size(58.dp),
             contentAlignment = Alignment.Center
@@ -1699,6 +1790,15 @@ private fun SkillPowerUpButton(
                 )
             }
         }
+
+        // Pass 31 (review P0-4): name label — a new player can now
+        // tell what this button actually is.
+        Text(
+            text = skill.name.uppercase(),
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Black,
+            color = Color.White
+        )
     }
 }
 
@@ -1818,12 +1918,11 @@ private fun GameOrbButton(
     Column(
         modifier = modifier
             .scale(scale)
-            .alpha(if (!isAffordable && !isOnCooldown) 0.55f else 1.0f)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                enabled = true,
-                onClick = onClick
+                enabled = !isOnCooldown,
+                onClick = { if (!isOnCooldown) onClick() }
             )
             .testTag(testTag),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1877,18 +1976,21 @@ private fun GameOrbButton(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .offset(x = 5.dp, y = (-5).dp)
-                    .size(22.dp)
-                    .clip(CircleShape)
+                    .widthIn(min = 24.dp)
+                    .height(22.dp)
+                    .clip(DesignTokens.ShapePill)
                     .background(Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom)))
-                    .border(1.5.dp, Color.White, CircleShape),
+                    .border(1.5.dp, Color.White, DesignTokens.ShapePill)
+                    .padding(horizontal = 5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = badgeText,
                     fontFamily = Baloo2FontFamily,
-                    fontSize = if (isOnCooldown) 8.sp else 11.sp,
+                    fontSize = if (isOnCooldown) 10.sp else 11.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color.White
+                    color = Color.White,
+                    maxLines = 1
                 )
             }
         }

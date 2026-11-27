@@ -71,6 +71,8 @@ fun DailyWheelScreen(
     canClaimDailyGift: Boolean = false,
     streakResetNotice: Boolean = false,
     onClaimDailyGift: () -> Unit = {},
+    instantSpinsUsedToday: Int = 0,
+    instantSpinDailyCap: Int = 5,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
@@ -297,6 +299,18 @@ fun DailyWheelScreen(
                             modifier = Modifier.fillMaxWidth(0.92f)
                         )
 
+                        if (!isFreeReady && instantSpinsUsedToday < instantSpinDailyCap) {
+                            JewelButton(
+                                text = "INSTANT SPIN ($instantSpinsUsedToday/$instantSpinDailyCap today)",
+                                onClick = onSpinInstant,
+                                enabled = !isSpinning,
+                                style = JewelButtonStyle.PLUM,
+                                minHeight = 48.dp,
+                                testTag = "instant_spin_btn",
+                                modifier = Modifier.fillMaxWidth(0.92f)
+                            )
+                        }
+
                         Text(
                             text = if (isFreeReady) "Free spin available now!" else "Next free spin in $timerDisplay",
                             fontFamily = NunitoFontFamily,
@@ -463,12 +477,21 @@ private fun FortuneWheelDisc(
                 translate(tx, ty)
                 val textRotation = if (midAngleDeg in 90f..270f) midAngleDeg - 90f else midAngleDeg + 90f
                 rotate(textRotation)
+                val isLightSlice = androidx.compose.ui.graphics.Color(seg.color.value).let {
+                    val luma = 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue
+                    luma > 0.55f
+                }
                 val paint = Paint().apply {
-                    color = android.graphics.Color.WHITE
+                    color = if (isLightSlice) 0xFF2A1B4E.toInt() else android.graphics.Color.WHITE
                     textSize = 30f
                     isFakeBoldText = true
                     textAlign = Paint.Align.CENTER
-                    setShadowLayer(4f, 0f, 2f, android.graphics.Color.DKGRAY)
+                    setShadowLayer(
+                        4f,
+                        0f,
+                        2f,
+                        if (isLightSlice) 0x55FFFFFF else android.graphics.Color.DKGRAY
+                    )
                 }
                 val lines = seg.label.split("\n")
                 lines.forEachIndexed { lIdx, line ->

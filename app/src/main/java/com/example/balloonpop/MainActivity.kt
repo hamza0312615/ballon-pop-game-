@@ -23,6 +23,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -30,6 +31,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.balloonpop.ads.AdMobManager
+import com.google.android.ump.ConsentRequestParameters
+import com.google.android.ump.UserMessagingPlatform
 import com.example.balloonpop.model.GameConstants
 import com.example.balloonpop.model.GameState
 import com.example.balloonpop.notification.DailyNotificationHelper
@@ -48,14 +51,50 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
 
-        // Initialize Google AdMob SDK and preload ad units.
+        // Pass 30 (audit A4): UMP consent runs BEFORE MobileAds
+        // initialization — the app previously had no consent flow at all.
+        // Standard UMP sequence: request a consent-info update, show the
+        // consent form if one is required, and initialize ads once the
+        // callback fires either way (guarded so init happens exactly
+        // once). If consent was already gathered in a previous session,
+        // canRequestAds() is true immediately and ads start right away.
         // Pass 5 (audit §2.2): the preload callback actually loads the
         // interstitial and rewarded units — before, nothing ever loaded
         // them, so gameplay had no ad ready to show.
-        AdMobManager.initialize(this) {
-            AdMobManager.loadInterstitialAd(this)
-            AdMobManager.loadRewardedAd(this)
+        var adsInitialized = false
+        val initializeAds: () -> Unit = {
+            if (!adsInitialized) {
+                adsInitialized = true
+                AdMobManager.initialize(this) {
+                    AdMobManager.loadInterstitialAd(this)
+                    AdMobManager.loadRewardedAd(this)
+                }
+            }
         }
+        // Pass 31: the Pass 30 block was written against a wrong API
+        // shape (ConsentInformation.getInstance(...) and
+        // ConsentForm.loadAndShowConsentFormIfRequired(...)) and failed
+        // compilation with unresolved references. This is the real
+        // UMP 3.2.0 API: UserMessagingPlatform.getConsentInformation(...)
+        // returns the ConsentInformation, and
+        // loadAndShowConsentFormIfRequired is a static method on
+        // UserMessagingPlatform whose listener is
+        // ConsentForm.OnConsentFormDismissedListener.
+        val consentInformation = UserMessagingPlatform.getConsentInformation(this)
+        val consentParams = ConsentRequestParameters.Builder().build()
+        consentInformation.requestConsentInfoUpdate(
+            this,
+            consentParams,
+            {
+                UserMessagingPlatform.loadAndShowConsentFormIfRequired(this) { _ ->
+                    if (consentInformation.canRequestAds()) initializeAds()
+                }
+            },
+            { _ ->
+                if (consentInformation.canRequestAds()) initializeAds()
+            }
+        )
+        if (consentInformation.canRequestAds()) initializeAds()
 
         // Schedule once-per-day mobile notification reminder
         DailyNotificationHelper.scheduleDailyNotification(this)
@@ -330,12 +369,21 @@ class MainActivity : ComponentActivity() {
                                                 }
                                             },
                                             onWatchAdForCoins = {
-                                                AdMobManager.showRewardedAd(
-                                                    this@MainActivity,
-                                                    onRewardEarned = {
-                                                        viewModel.rewardAdCoinsAndGems(250, 10)
-                                                    }
-                                                )
+                                                // Pass 30 (audit A5): check the
+                                                // 5-per-day rewarded-coins cap
+                                                // BEFORE the ad plays, so a
+                                                // capped player never watches
+                                                // an ad for a refused grant.
+                                                if (!viewModel.isRewardedCoinsGrantAvailable()) {
+                                                    viewModel.showRewardedCoinsCapBanner()
+                                                } else {
+                                                    AdMobManager.showRewardedAd(
+                                                        this@MainActivity,
+                                                        onRewardEarned = {
+                                                            viewModel.rewardAdCoinsAndGems(250, 10)
+                                                        }
+                                                    )
+                                                }
                                             },
                                             bannerMessage = uiState.bannerMessage,
                                             onClearBanner = { viewModel.clearBannerMessage() },
@@ -347,6 +395,12 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     CurrentScreen.DAILY_WHEEL -> {
+                                        val todayStr = remember {
+                                            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                                        }
+                                        val instantSpinsUsedToday = if (viewModel.repository.getInstantSpinDate() == todayStr) {
+                                            viewModel.repository.getInstantSpinCountToday()
+                                        } else 0
                                         DailyWheelScreen(
                                             isSpinning = uiState.isWheelSpinning,
                                             wheelRotation = uiState.wheelRotation,
@@ -357,6 +411,8 @@ class MainActivity : ComponentActivity() {
                                             dailyTrackDay = uiState.dailyTrackDay,
                                             canClaimDailyGift = uiState.dailyTrackCanClaimToday,
                                             streakResetNotice = uiState.dailyTrackResetStreakNotice,
+                                            instantSpinsUsedToday = instantSpinsUsedToday,
+                                            instantSpinDailyCap = 5,
                                             onClaimDailyGift = { viewModel.claimDailyTrackGift() },
                                             onSpinFree = {
                                                 viewModel.spinFortuneWheel(isFreeSpin = true)

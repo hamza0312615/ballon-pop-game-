@@ -226,6 +226,41 @@ class GameRepository(context: Context) {
     fun getDailyStreakDay(): Int = prefs.getInt("daily_streak_day", 1).coerceIn(1, 7)
     fun setDailyStreakDay(day: Int) = prefs.edit().putInt("daily_streak_day", day.coerceIn(1, 7)).apply()
 
+    // Pass 28 (audit B2) / Pass 34: Instant Spin daily counter — a counter +
+    // calendar-date key pair, following the Daily Gifts track pattern below.
+    // Pass 34 keeps the counter as bookkeeping only: the B2 price change
+    // (15 gems + 5/day cap) was NOT owner-approved, so nothing enforces a
+    // cap and the live price (50 coins / 3 gems) is unchanged. Keys live
+    // OUTSIDE the signed payload (same reasoning as the Pass 8/9 counters),
+    // so these writes can never trip the integrity repair.
+    fun getInstantSpinDate(): String =
+        prefs.getString("bp_instant_spin_date", "") ?: ""
+
+    fun getInstantSpinCountToday(): Int =
+        prefs.getInt("bp_instant_spin_count", 0).coerceAtLeast(0)
+
+    // Pass 30 (audit A5): same daily-counter pattern for rewarded-ad
+    // coin/gem grants — the rewarded ad paid 250 coins + 10 gems with no
+    // daily limit at all. Keys live OUTSIDE the signed payload, like the
+    // instant-spin counter above (economy pacing only).
+    fun getRewardedCoinsDate(): String =
+        prefs.getString("bp_rewarded_coins_date", "") ?: ""
+
+    fun getRewardedCoinsCountToday(): Int =
+        prefs.getInt("bp_rewarded_coins_count", 0).coerceAtLeast(0)
+
+    fun setRewardedCoinsUsage(count: Int, dateStr: String) =
+        prefs.edit()
+            .putInt("bp_rewarded_coins_count", count.coerceAtLeast(0))
+            .putString("bp_rewarded_coins_date", dateStr)
+            .apply()
+
+    fun setInstantSpinUsage(count: Int, dateStr: String) =
+        prefs.edit()
+            .putInt("bp_instant_spin_count", count.coerceAtLeast(0))
+            .putString("bp_instant_spin_date", dateStr)
+            .apply()
+
     // Milestone Chests
     fun getClaimedMilestoneChests(): Set<Int> {
         val strSet = prefs.getStringSet("claimed_milestone_chests", emptySet()) ?: emptySet()
@@ -239,9 +274,26 @@ class GameRepository(context: Context) {
     }
 
     // Stats
-    fun getLifetimePops(): Int = prefs.getInt("stat_pops", 0)
+    // Pass 30 (audit P4): lifetime pops used to hit SharedPreferences AND
+    // recompute the SHA-256 integrity signature on EVERY pop — the hottest
+    // call in the game. Pops now accumulate in memory and are flushed to
+    // prefs (through the exact same signed write as before) on stage end,
+    // pause and app background via flushLifetimePops(). getLifetimePops()
+    // returns persisted + pending, so quest progress and profile stats
+    // stay live mid-stage. stat_pops stays INSIDE the signed payload, so
+    // the flush must go through this path (which re-signs) — unchanged.
+    private var pendingLifetimePops = 0
+
+    fun getLifetimePops(): Int = prefs.getInt("stat_pops", 0) + pendingLifetimePops
+
     fun addLifetimePops(count: Int) {
-        val updated = (getLifetimePops() + count).coerceAtLeast(0)
+        pendingLifetimePops = (pendingLifetimePops + count).coerceAtLeast(0)
+    }
+
+    fun flushLifetimePops() {
+        if (pendingLifetimePops == 0) return
+        val updated = (prefs.getInt("stat_pops", 0) + pendingLifetimePops).coerceAtLeast(0)
+        pendingLifetimePops = 0
         prefs.edit().putInt("stat_pops", updated).apply()
         saveIntegritySignature()
     }
