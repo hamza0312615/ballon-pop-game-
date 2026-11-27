@@ -1,52 +1,51 @@
 package com.example.balloonpop.ui.screens
 
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.balloonpop.model.AchievementItem
+import com.example.balloonpop.model.DailyMissionState
 import com.example.balloonpop.model.GameConstants
-import com.example.balloonpop.model.QuestCategory
 import com.example.balloonpop.model.QuestItem
-import com.example.balloonpop.ui.components.CurrencyArt
-import com.example.balloonpop.ui.components.QuestIconArt
+import com.example.balloonpop.ui.components.*
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.DesignTokens
+import com.example.balloonpop.ui.theme.HeroLimeBottom
+import com.example.balloonpop.ui.theme.HeroLimeTop
 import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyGold
+import com.example.balloonpop.ui.theme.ToyOrangeTop
+import com.example.balloonpop.ui.theme.ToyVioletPanel
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
+import kotlinx.coroutines.delay
+import java.util.Calendar
+import java.util.Locale
 
 /**
- * Quests Screen.
- * Exact match to Image 4:
- * - Title: QUESTS + Complete challenges, earn rewards
- * - Navy glass cards with double gold borders & subtle filigree corners
- * - Circular glowing icon frames (Balloon, Map Pin, Trophy)
- * - Category Badges: DAILY, WEEKLY, ACHIEVEMENT
- * - Gradient progress bars with numeric progress & reward pills
- * - Golden CLAIM button for ready quests
+ * Pass 32 (Step 7c) — MISSIONS & ACHIEVEMENTS screen.
+ * - StageWorldBackdrop + Toy Panel cards + drawn ToyIcons (zero emoji)
+ * - Header countdown "New missions in HH:MM" to local midnight + Best Streak stat
+ * - Section 1: TODAY'S MISSIONS (3 rotating daily missions with lime CLAIM / gold CLAIMED seal)
+ * - Unclaimed legacy DEFAULT_QUESTS whose target is already met appear once as claimable rows
+ * - Section 2: ACHIEVEMENTS (12 lifetime achievements on Toy Panel cards)
  */
 @Composable
 fun QuestsScreen(
@@ -57,153 +56,222 @@ fun QuestsScreen(
     claimedQuests: Set<String>,
     onClaimQuest: (QuestItem) -> Unit,
     onClose: () -> Unit,
-    // Pass 5 (audit L9): the 12 achievements finally get a list + claim UI.
     achievements: List<AchievementItem> = emptyList(),
     claimedAchievements: Set<String> = emptySet(),
     onAchievementProgress: (AchievementItem) -> Int = { 0 },
     onClaimAchievement: (AchievementItem) -> Unit = {},
+    dailyMissions: List<DailyMissionState> = emptyList(),
+    onClaimDailyMission: (Int) -> Unit = {},
+    winStreak: Int = 0,
+    bestWinStreak: Int = 0,
     modifier: Modifier = Modifier
 ) {
-    val bgGradient = Brush.verticalGradient(
-        listOf(
-            com.example.balloonpop.ui.theme.StageMagentaTop,
-            com.example.balloonpop.ui.theme.StageMagentaDeep,
-            com.example.balloonpop.ui.theme.StageCurtainEdge
-        )
-    )
+    // Live HH:MM countdown to local midnight
+    var midnightCountdown by remember { mutableStateOf(formatTimeToMidnight()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            midnightCountdown = formatTimeToMidnight()
+            delay(30_000L)
+        }
+    }
+
+    // Legacy quests whose target is already met and not yet claimed (migration grace rows)
+    val claimableLegacyQuests = remember(lifetimePops, lifetimeMaxCombo, completedLevelsCount, wheelSpins, claimedQuests) {
+        GameConstants.DEFAULT_QUESTS.filter { quest ->
+            if (claimedQuests.contains(quest.id)) return@filter false
+            val prog = when (quest.id) {
+                "quest_pop_50" -> lifetimePops
+                "quest_pop_200" -> lifetimePops
+                "quest_combo_5" -> lifetimeMaxCombo
+                "quest_combo_10" -> lifetimeMaxCombo
+                "quest_spin_wheel" -> wheelSpins
+                "quest_stage_5" -> completedLevelsCount
+                "quest_stage_10" -> completedLevelsCount
+                "quest_stage_clear_3star" -> completedLevelsCount
+                "quest_stars_15" -> completedLevelsCount * 3
+                else -> lifetimePops
+            }
+            prog >= quest.target
+        }
+    }
+
+    val effectiveBestStreak = maxOf(bestWinStreak, winStreak)
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(bgGradient)
             .testTag("quests_screen")
     ) {
-        // Ambient background stars and golden nebula trails
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            // Subtle golden nebula glow
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0x22F59E0B), Color.Transparent), center = Offset(w * 0.85f, h * 0.15f), radius = w * 0.6f)
-            )
-            drawCircle(
-                brush = Brush.radialGradient(listOf(Color(0x1838BDF8), Color.Transparent), center = Offset(w * 0.15f, h * 0.65f), radius = w * 0.5f)
-            )
-            // Tiny star dust specks
-            listOf(
-                Offset(w * 0.1f, h * 0.12f),
-                Offset(w * 0.9f, h * 0.22f),
-                Offset(w * 0.25f, h * 0.45f),
-                Offset(w * 0.8f, h * 0.75f),
-                Offset(w * 0.15f, h * 0.85f)
-            ).forEach { pos ->
-                drawCircle(Color.White.copy(alpha = 0.6f), radius = 1.8f, center = pos)
-            }
-        }
-
-        // Top Back Button
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = 16.dp, start = 16.dp)
-                .size(40.dp)
-                .clip(CircleShape)
-                .background(Color(0x33FFFFFF))
-                .border(1.dp, Color(0x44FFFFFF), CircleShape)
-                .clickable { onClose() }
-                .testTag("quests_back_button"),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back",
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        StageWorldBackdrop(showFloor = false)
 
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 16.dp)
         ) {
-            Spacer(modifier = Modifier.height(42.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            // Title Block
-            Text(
-                text = "QUESTS",
-                fontFamily = Baloo2FontFamily,
-                fontSize = 38.sp,
-                fontWeight = FontWeight.Black,
-                color = Color.White,
-                letterSpacing = 2.sp
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "Complete challenges, earn rewards",
-                fontFamily = NunitoFontFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF93C5FD)
-            )
+            // Top Header Row: Back ToyIconButton + Title + Best Streak Chip
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ToyIconButton(
+                    glyph = ToyGlyph.BACK,
+                    onClick = onClose,
+                    style = JewelButtonStyle.PLUM,
+                    visualSize = 44.dp,
+                    iconSize = 20.dp,
+                    contentDescription = "Back",
+                    testTag = "quests_back_button"
+                )
 
-            Spacer(modifier = Modifier.height(20.dp))
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "MISSIONS",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 28.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CreamText,
+                        letterSpacing = 1.sp
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        ToyIcon(glyph = ToyGlyph.CLOCK, size = 13.dp, tint = ToyGold)
+                        Text(
+                            text = "New missions in $midnightCountdown",
+                            fontFamily = NunitoFontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ToyGold
+                        )
+                    }
+                }
 
-            // Quests List
+                // Best Streak Stat Chip
+                Row(
+                    modifier = Modifier
+                        .clip(DesignTokens.ShapePill)
+                        .background(ToyPanelGradient)
+                        .border(1.5.dp, Color(0xFFFF8FAB), DesignTokens.ShapePill)
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ToyIcon(glyph = ToyGlyph.FLAME, size = 15.dp, tint = Color(0xFFFF8FAB))
+                    Text(
+                        text = "Best x$effectiveBestStreak",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Black,
+                        color = CreamText
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(GameConstants.DEFAULT_QUESTS, key = { it.id }) { quest ->
-                    val currentProgress = when (quest.id) {
-                        "quest_pop_50" -> lifetimePops
-                        "quest_pop_200" -> lifetimePops
-                        "quest_combo_5" -> lifetimeMaxCombo
-                        "quest_combo_10" -> lifetimeMaxCombo
-                        "quest_spin_wheel" -> wheelSpins
-                        "quest_stage_5" -> completedLevelsCount
-                        "quest_stage_10" -> completedLevelsCount
-                        "quest_stage_clear_3star" -> completedLevelsCount
-                        "quest_stars_15" -> completedLevelsCount * 3
-                        else -> lifetimePops
-                    }.coerceAtMost(quest.target)
+                // SECTION 1: TODAY'S MISSIONS
+                item(key = "header_daily_missions") {
+                    val doneCount = dailyMissions.count { it.isComplete }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ToyIcon(glyph = ToyGlyph.CHECKLIST, size = 18.dp, tint = ToyGold)
+                            Text(
+                                text = "TODAY'S MISSIONS",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Black,
+                                color = ToyGold
+                            )
+                        }
+                        Text(
+                            text = "$doneCount/${dailyMissions.size.coerceAtLeast(3)} done",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CreamText.copy(alpha = 0.85f)
+                        )
+                    }
+                }
 
-                    val isCompleted = currentProgress >= quest.target
-                    val isClaimed = claimedQuests.contains(quest.id)
-
-                    QuestItemCard(
-                        quest = quest,
-                        currentProgress = currentProgress,
-                        isCompleted = isCompleted,
-                        isClaimed = isClaimed,
-                        onClaim = { onClaimQuest(quest) }
+                items(dailyMissions, key = { "daily_${it.slotIndex}_${it.def.id}" }) { mission ->
+                    DailyMissionCard(
+                        mission = mission,
+                        onClaim = { onClaimDailyMission(mission.slotIndex) }
                     )
                 }
 
-                // Pass 5 (audit L9): ACHIEVEMENTS section — previously the
-                // data, persistence and claimed-set all existed but no
-                // screen ever showed them and nothing could be claimed.
+                // Legacy unclaimed completed quests (one-time claim grace rows)
+                if (claimableLegacyQuests.isNotEmpty()) {
+                    item(key = "header_legacy_bonus") {
+                        Text(
+                            text = "BONUS REWARDS READY",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Black,
+                            color = HeroLimeTop,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    items(claimableLegacyQuests, key = { "legacy_${it.id}" }) { quest ->
+                        LegacyClaimableQuestCard(
+                            quest = quest,
+                            onClaim = { onClaimQuest(quest) }
+                        )
+                    }
+                }
+
+                // SECTION 2: ACHIEVEMENTS
                 if (achievements.isNotEmpty()) {
-                    item {
-                        Column(modifier = Modifier.padding(top = 10.dp)) {
+                    item(key = "header_achievements") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                ToyIcon(glyph = ToyGlyph.TROPHY, size = 18.dp, tint = ToyGold)
+                                Text(
+                                    text = "ACHIEVEMENTS",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 18.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = ToyGold
+                                )
+                            }
                             Text(
-                                text = "ACHIEVEMENTS",
+                                text = "${claimedAchievements.size}/${achievements.size} claimed",
                                 fontFamily = Baloo2FontFamily,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.Black,
-                                color = Color(0xFFFFC93C)
-                            )
-                            Text(
-                                text = "${claimedAchievements.size} of ${achievements.size} claimed",
-                                fontFamily = NunitoFontFamily,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFFF5EEFF)
+                                color = CreamText.copy(alpha = 0.85f)
                             )
                         }
                     }
+
                     items(achievements, key = { "ach_${it.id}" }) { achievement ->
                         val progress = onAchievementProgress(achievement).coerceAtMost(achievement.target)
                         AchievementItemCard(
@@ -220,122 +288,207 @@ fun QuestsScreen(
     }
 }
 
+private fun formatTimeToMidnight(): String {
+    val now = Calendar.getInstance()
+    val midnight = (now.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_YEAR, 1)
+        set(Calendar.HOUR_OF_DAY, 0)
+        set(Calendar.MINUTE, 0)
+        set(Calendar.SECOND, 0)
+        set(Calendar.MILLISECOND, 0)
+    }
+    val diffMins = ((midnight.timeInMillis - now.timeInMillis).coerceAtLeast(0L) / 60_000L).toInt()
+    val h = diffMins / 60
+    val m = diffMins % 60
+    return String.format(Locale.US, "%02d:%02d", h, m)
+}
+
+private fun missionGlyphFor(id: String): ToyGlyph = when (id) {
+    "pop100" -> ToyGlyph.BALLOON
+    "clear2" -> ToyGlyph.PLAY
+    "stars5" -> ToyGlyph.STAR
+    "combo8" -> ToyGlyph.FLAME
+    "specials15" -> ToyGlyph.SPARKLE
+    "wheel1" -> ToyGlyph.WHEEL
+    "endless1" -> ToyGlyph.INFINITY
+    "boosters3" -> ToyGlyph.BOLT
+    else -> ToyGlyph.CHECKLIST
+}
+
+private fun achievementGlyphFor(id: String): ToyGlyph = when {
+    id.contains("pop", ignoreCase = true) -> ToyGlyph.BALLOON
+    id.contains("combo", ignoreCase = true) -> ToyGlyph.FLAME
+    id.contains("star", ignoreCase = true) -> ToyGlyph.STAR
+    id.contains("stage", ignoreCase = true) || id.contains("level", ignoreCase = true) -> ToyGlyph.MAP
+    id.contains("coin", ignoreCase = true) || id.contains("rich", ignoreCase = true) -> ToyGlyph.COIN
+    id.contains("wheel", ignoreCase = true) || id.contains("spin", ignoreCase = true) -> ToyGlyph.WHEEL
+    id.contains("boss", ignoreCase = true) -> ToyGlyph.CROWN
+    id.contains("booster", ignoreCase = true) -> ToyGlyph.BOLT
+    else -> ToyGlyph.TROPHY
+}
+
 @Composable
-private fun AchievementItemCard(
-    achievement: AchievementItem,
-    currentProgress: Int,
-    isCompleted: Boolean,
-    isClaimed: Boolean,
+private fun DailyMissionCard(
+    mission: DailyMissionState,
     onClaim: () -> Unit
 ) {
-    val progressFraction = (currentProgress.toFloat() / achievement.target.toFloat()).coerceIn(0f, 1f)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(16.dp, RoundedCornerShape(22.dp), spotColor = Color(0x66FFD700))
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF50D132A))
-            .border(
-                width = 1.5.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color(0x99FFD54F), Color(0x33FFD54F), Color(0x11FFFFFF), Color(0x66FFD54F))
-                ),
-                shape = RoundedCornerShape(22.dp)
-            )
-            .padding(18.dp)
+    val pct = (mission.progress.toFloat() / mission.def.target.coerceAtLeast(1)).coerceIn(0f, 1f)
+    ToyPanelCard(
+        borderColor = when {
+            mission.canClaim -> HeroLimeTop
+            mission.claimed -> ToyGold.copy(alpha = 0.6f)
+            else -> ToyVioletPanelLight
+        },
+        borderWidth = if (mission.canClaim) 2.2.dp else 1.8.dp
     ) {
-        Column(
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Text(text = achievement.icon, fontSize = 30.sp)
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = achievement.title,
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                    Text(
-                        text = achievement.description,
-                        fontFamily = NunitoFontFamily,
-                        fontSize = 12.sp,
-                        color = Color(0xFFF5EEFF)
-                    )
-                }
-                Text(
-                    text = "+${achievement.rewardCoins}🪙 +${achievement.rewardGems}💎",
-                    fontFamily = NunitoFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFFC93C)
-                )
-            }
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0xFF1E293B))
+                    .size(46.dp)
+                    .clip(CircleShape)
+                    .background(ToyPanelInsetGradient)
+                    .border(1.5.dp, ToyGold.copy(alpha = 0.7f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(progressFraction)
-                        .fillMaxHeight()
-                        .background(
-                            Brush.horizontalGradient(listOf(Color(0xFFFFD54F), Color(0xFFF59E0B)))
-                        )
+                ToyIcon(
+                    glyph = missionGlyphFor(mission.def.id),
+                    size = 24.dp,
+                    tint = if (mission.canClaim) HeroLimeTop else ToyGold
                 )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "$currentProgress / ${achievement.target}",
-                    fontFamily = NunitoFontFamily,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF5EEFF)
+                    text = mission.def.sentence,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = CreamText,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
-                when {
-                    isClaimed -> Text(
-                        text = "CLAIMED ✓",
-                        fontFamily = NunitoFontFamily,
+
+                // Progress bar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(DesignTokens.ShapePill)
+                        .background(ToyVioletPanelDark)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(pct)
+                            .clip(DesignTokens.ShapePill)
+                            .background(
+                                Brush.horizontalGradient(
+                                    if (mission.isComplete) listOf(HeroLimeBottom, HeroLimeTop)
+                                    else listOf(ToyOrangeTop, ToyGold)
+                                )
+                            )
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${mission.progress}/${mission.def.target}",
+                        fontFamily = Baloo2FontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Black,
-                        color = Color(0xFFCDB8EC)
+                        color = CreamText.copy(alpha = 0.85f)
                     )
-                    isCompleted -> Box(
+
+                    // Reward chip
+                    Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(
-                                Brush.verticalGradient(listOf(Color(0xFFFFB347), Color(0xFFFF6B4A)))
-                            )
-                            .clickable { onClaim() }
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
-                            .testTag("claim_achievement_${achievement.id}")
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyPanelInsetGradient)
+                            .border(1.dp, ToyGold.copy(alpha = 0.65f), DesignTokens.ShapePill)
+                            .padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text(
-                            text = "CLAIM",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White
-                        )
+                        when {
+                            mission.def.rewardCoins > 0 -> {
+                                CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "+${mission.def.rewardCoins}",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = ToyGold
+                                )
+                            }
+                            mission.def.rewardGems > 0 -> {
+                                CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
+                                Text(
+                                    text = "+${mission.def.rewardGems}",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(0xFF9FD8EF)
+                                )
+                            }
+                            mission.def.rewardBoosterId != null -> {
+                                ToyIcon(glyph = ToyGlyph.SNOWFLAKE, size = 14.dp, tint = Color(0xFF38BDF8))
+                                Text(
+                                    text = "+1 Freeze",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Black,
+                                    color = Color(0xFF9FD8EF)
+                                )
+                            }
+                        }
                     }
-                    else -> Text(
-                        text = "IN PROGRESS",
-                        fontFamily = NunitoFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFB79BDB)
+                }
+            }
+
+            // Action slot: lime CLAIM mini-button or gold CLAIMED seal
+            when {
+                mission.claimed -> {
+                    Box(
+                        modifier = Modifier
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyVioletPanelDark)
+                            .border(1.5.dp, ToyGold, DesignTokens.ShapePill)
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            ToyIcon(glyph = ToyGlyph.CHECK, size = 12.dp, tint = ToyGold)
+                            Text(
+                                text = "CLAIMED",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Black,
+                                color = ToyGold
+                            )
+                        }
+                    }
+                }
+                mission.canClaim -> {
+                    JewelButton(
+                        text = "CLAIM",
+                        onClick = onClaim,
+                        style = JewelButtonStyle.SUNSET,
+                        minHeight = 42.dp,
+                        testTag = "claim_daily_mission_${mission.slotIndex}",
+                        modifier = Modifier.width(86.dp)
                     )
                 }
             }
@@ -344,223 +497,238 @@ private fun AchievementItemCard(
 }
 
 @Composable
-private fun QuestItemCard(
+private fun LegacyClaimableQuestCard(
     quest: QuestItem,
+    onClaim: () -> Unit
+) {
+    ToyPanelCard(borderColor = HeroLimeTop, borderWidth = 2.dp) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(ToyPanelInsetGradient)
+                    .border(1.5.dp, ToyGold, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                QuestIconArt(questId = quest.id, modifier = Modifier.size(26.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = quest.title,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = CreamText
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    if (quest.rewardCoins > 0) {
+                        CurrencyArt(type = "coin", modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "+${quest.rewardCoins}",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ToyGold
+                        )
+                    }
+                    if (quest.rewardGems > 0) {
+                        CurrencyArt(type = "gem", modifier = Modifier.size(13.dp))
+                        Text(
+                            text = "+${quest.rewardGems}",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF9FD8EF)
+                        )
+                    }
+                }
+            }
+            JewelButton(
+                text = "CLAIM",
+                onClick = onClaim,
+                style = JewelButtonStyle.SUNSET,
+                minHeight = 42.dp,
+                testTag = "claim_legacy_quest_${quest.id}",
+                modifier = Modifier.width(86.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AchievementItemCard(
+    achievement: AchievementItem,
     currentProgress: Int,
     isCompleted: Boolean,
     isClaimed: Boolean,
     onClaim: () -> Unit
 ) {
-    val progressFraction = (currentProgress.toFloat() / quest.target.toFloat()).coerceIn(0f, 1f)
+    val progressFraction = (currentProgress.toFloat() / achievement.target.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
 
-    val (badgeText, badgeColor, badgeTextColor) = when (quest.category) {
-        QuestCategory.DAILY -> Triple("DAILY", Color(0xFF382E1E), Color(0xFFFFD54F))
-        QuestCategory.WEEKLY -> Triple("WEEKLY", Color(0xFF3D231E), Color(0xFFFB923C))
-        else -> Triple("ACHIEVEMENT", Color(0xFF382A18), Color(0xFFFFC93C))
-    }
-
-    val progressBarBrush = when (quest.category) {
-        QuestCategory.DAILY -> Brush.horizontalGradient(listOf(Color(0xFFFF5D8F), Color(0xFFFB923C), Color(0xFFFFD54F)))
-        QuestCategory.WEEKLY -> Brush.horizontalGradient(listOf(Color(0xFF2DD4BF), Color(0xFFA6F750), Color(0xFFFFD54F)))
-        else -> Brush.horizontalGradient(listOf(Color(0xFFFFD54F), Color(0xFFF59E0B)))
-    }
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(16.dp, RoundedCornerShape(22.dp), spotColor = Color(0x66FFD700))
-            .clip(RoundedCornerShape(22.dp))
-            .background(Color(0xF50D132A))
-            .border(
-                width = 1.5.dp,
-                brush = Brush.verticalGradient(
-                    listOf(Color(0x99FFD54F), Color(0x33FFD54F), Color(0x11FFFFFF), Color(0x66FFD54F))
-                ),
-                shape = RoundedCornerShape(22.dp)
-            )
-            .padding(18.dp)
+    ToyPanelCard(
+        borderColor = when {
+            isCompleted && !isClaimed -> HeroLimeTop
+            isClaimed -> ToyGold.copy(alpha = 0.55f)
+            else -> ToyVioletPanelLight
+        }
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Header: Circular Icon + Title + Category Badge
             Row(
-                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Circular Glowing Icon Frame
                 Box(
                     modifier = Modifier
-                        .size(54.dp)
-                        .shadow(8.dp, CircleShape, spotColor = Color(0x88FFD54F))
+                        .size(44.dp)
                         .clip(CircleShape)
-                        .background(
-                            Brush.radialGradient(
-                                listOf(Color(0x4438BDF8), Color(0x221E1B4B))
-                            )
-                        )
-                        .border(1.5.dp, Color(0x66FFD54F), CircleShape),
+                        .background(ToyPanelInsetGradient)
+                        .border(1.5.dp, ToyGold.copy(alpha = 0.65f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    QuestIconArt(questId = quest.id, modifier = Modifier.size(32.dp))
+                    ToyIcon(
+                        glyph = achievementGlyphFor(achievement.id),
+                        size = 22.dp,
+                        tint = if (isCompleted) ToyGold else CreamText.copy(alpha = 0.8f)
+                    )
                 }
 
-                // Title + Description
                 Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = quest.title,
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
+                    Text(
+                        text = achievement.title,
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = CreamText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = achievement.description,
+                        fontFamily = NunitoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = CreamText.copy(alpha = 0.8f)
+                    )
+                }
 
-                        // Category Pill Badge
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(badgeColor)
-                                .border(1.dp, badgeTextColor.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                // Reward chips with CurrencyArt (zero emoji)
+                Column(horizontalAlignment = Alignment.End) {
+                    if (achievement.rewardCoins > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
                         ) {
+                            CurrencyArt(type = "coin", modifier = Modifier.size(13.dp))
                             Text(
-                                text = badgeText,
-                                fontFamily = NunitoFontFamily,
-                                fontSize = 9.sp,
+                                text = "+${achievement.rewardCoins}",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,
-                                color = badgeTextColor,
-                                letterSpacing = 0.5.sp
+                                color = ToyGold
                             )
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    // Pass 18: real per-quest description from the quest
-                    // definition (was synthesised placeholder text:
-                    // "Goal: 40 points or actions").
-                    Text(
-                        text = quest.description.ifBlank { quest.title },
-                        fontFamily = NunitoFontFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xAAFFFFFF)
-                    )
+                    if (achievement.rewardGems > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            CurrencyArt(type = "gem", modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "+${achievement.rewardGems}",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFF9FD8EF)
+                            )
+                        }
+                    }
                 }
             }
 
-            // Progress Bar Track
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0x331E293B))
-                    .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(5.dp))
+                    .height(8.dp)
+                    .clip(DesignTokens.ShapePill)
+                    .background(ToyVioletPanelDark)
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(progressFraction)
                         .fillMaxHeight()
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(progressBarBrush)
+                        .clip(DesignTokens.ShapePill)
+                        .background(
+                            Brush.horizontalGradient(
+                                if (isCompleted) listOf(HeroLimeBottom, HeroLimeTop)
+                                else listOf(ToyOrangeTop, ToyGold)
+                            )
+                        )
                 )
             }
 
-            // Footer Row: Numeric Stats & Rewards Pill / Claim Button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Numeric Progress Text (e.g. 320/500)
                 Text(
-                    text = "$currentProgress/${quest.target}",
-                    fontFamily = NunitoFontFamily,
-                    fontSize = 13.sp,
+                    text = "$currentProgress / ${achievement.target}",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xCCFFFFFF)
+                    color = CreamText.copy(alpha = 0.85f)
                 )
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Reward Pill with Vector Currency
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0x33F59E0B))
-                            .border(1.dp, Color(0x55FFD54F), RoundedCornerShape(12.dp))
-                            .padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        CurrencyArt(
-                            currencyType = if (quest.rewardCoins > 0) "coin" else "gem",
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Text(
-                            text = if (quest.rewardCoins > 0) "${quest.rewardCoins} coins" else "${quest.rewardGems} gems",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFFFD54F)
-                        )
-                    }
-
-                    // Action Button (CLAIM, CLAIMED, or In-Progress)
-                    if (isClaimed) {
-                        Box(
+                when {
+                    isClaimed -> {
+                        Row(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0x3310B981))
-                                .padding(horizontal = 12.dp, vertical = 5.dp)
+                                .clip(DesignTokens.ShapePill)
+                                .background(ToyVioletPanelDark)
+                                .border(1.2.dp, ToyGold, DesignTokens.ShapePill)
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            ToyIcon(glyph = ToyGlyph.CHECK, size = 12.dp, tint = ToyGold)
                             Text(
-                                text = "CLAIMED ✓",
+                                text = "CLAIMED",
                                 fontFamily = Baloo2FontFamily,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF10B981)
-                            )
-                        }
-                    } else if (isCompleted) {
-                        val claimInteraction = remember { MutableInteractionSource() }
-                        val isClaimPressed by claimInteraction.collectIsPressedAsState()
-                        val claimScale by animateFloatAsState(targetValue = if (isClaimPressed) 0.94f else 1.0f, label = "claim_btn")
-
-                        Box(
-                            modifier = Modifier
-                                .height(38.dp)
-                                .scale(claimScale)
-                                .shadow(8.dp, RoundedCornerShape(12.dp), spotColor = Color(0xFFFFD700))
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(Color(0xFFFFFBEB), Color(0xFFFFD54F), Color(0xFFF59E0B), Color(0xFFD97706))
-                                    )
-                                )
-                                .border(1.dp, Color.White, RoundedCornerShape(12.dp))
-                                .clickable(interactionSource = claimInteraction, indication = null) { onClaim() }
-                                .padding(horizontal = 18.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "CLAIM",
-                                fontFamily = Baloo2FontFamily,
-                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Black,
-                                color = Color(0xFF5B2E00),
-                                letterSpacing = 0.5.sp
+                                color = ToyGold
                             )
                         }
+                    }
+                    isCompleted -> {
+                        JewelButton(
+                            text = "CLAIM",
+                            onClick = onClaim,
+                            style = JewelButtonStyle.SUNSET,
+                            minHeight = 40.dp,
+                            testTag = "claim_achievement_${achievement.id}",
+                            modifier = Modifier.width(92.dp)
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = "IN PROGRESS",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = CreamText.copy(alpha = 0.65f)
+                        )
                     }
                 }
             }

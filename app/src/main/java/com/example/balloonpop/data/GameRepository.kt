@@ -366,8 +366,129 @@ class GameRepository(context: Context) {
 
     fun getWinStreak(): Int = prefs.getInt("bp_win_streak", 0).coerceAtLeast(0)
 
-    fun setWinStreak(streak: Int) =
-        prefs.edit().putInt("bp_win_streak", streak.coerceAtLeast(0)).apply()
+    fun setWinStreak(streak: Int) {
+        val safe = streak.coerceAtLeast(0)
+        val editor = prefs.edit().putInt("bp_win_streak", safe)
+        if (safe > getBestWinStreak()) {
+            editor.putInt("bp_best_win_streak", safe)
+        }
+        editor.apply()
+    }
+
+    // Pass 32: All new state uses plain SharedPreferences keys OUTSIDE
+    // SecurityGuard.computeSignature(). Currency/booster payouts NEVER write
+    // raw prefs — they go exclusively through setCoins/setGems/addBooster.
+    fun getBestWinStreak(): Int = prefs.getInt("bp_best_win_streak", getWinStreak()).coerceAtLeast(0)
+
+    fun setBestWinStreak(best: Int) =
+        prefs.edit().putInt("bp_best_win_streak", best.coerceAtLeast(0)).apply()
+
+    fun getFtueStep(): Int = prefs.getInt("bp_ftue_step", 0).coerceAtLeast(0)
+
+    fun setFtueStep(step: Int) =
+        prefs.edit().putInt("bp_ftue_step", step.coerceAtLeast(0)).apply()
+
+    fun hasSeenCoach(id: String): Boolean =
+        prefs.getBoolean("bp_coach_$id", false)
+
+    fun setSeenCoach(id: String, seen: Boolean = true) =
+        prefs.edit().putBoolean("bp_coach_$id", seen).apply()
+
+    fun getLifetimeSpecialPops(): Int =
+        prefs.getInt("bp_stat_special_pops", 0).coerceAtLeast(0)
+
+    fun addLifetimeSpecialPops(count: Int = 1) {
+        if (count <= 0) return
+        prefs.edit().putInt("bp_stat_special_pops", getLifetimeSpecialPops() + count).apply()
+    }
+
+    fun getFirstLaunchDate(): String =
+        prefs.getString("bp_first_launch_date", "") ?: ""
+
+    fun ensureFirstLaunchDate(todayDateStr: String): String {
+        val existing = getFirstLaunchDate()
+        if (existing.isNotEmpty()) return existing
+        prefs.edit().putString("bp_first_launch_date", todayDateStr).apply()
+        return todayDateStr
+    }
+
+    // Rotating Daily Missions (plain prefs keys, deterministic per local date)
+    fun getMissionsDate(): String = prefs.getString("bp_missions_date", "") ?: ""
+
+    fun getMissionsIds(): List<String> {
+        val raw = prefs.getString("bp_missions_ids", "") ?: ""
+        return raw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    fun getMissionProgress(slot: Int): Int =
+        prefs.getInt("bp_mission_prog_$slot", 0).coerceAtLeast(0)
+
+    fun setMissionProgress(slot: Int, progress: Int) =
+        prefs.edit().putInt("bp_mission_prog_$slot", progress.coerceAtLeast(0)).apply()
+
+    fun isMissionClaimed(slot: Int): Boolean =
+        prefs.getBoolean("bp_mission_claimed_$slot", false)
+
+    fun setMissionClaimed(slot: Int, claimed: Boolean) =
+        prefs.edit().putBoolean("bp_mission_claimed_$slot", claimed).apply()
+
+    fun getMissionsBasePops(): Int = prefs.getInt("bp_missions_base_pops", 0).coerceAtLeast(0)
+    fun getMissionsBaseSpecials(): Int = prefs.getInt("bp_missions_base_specials", 0).coerceAtLeast(0)
+    fun getMissionsBaseStars(): Int = prefs.getInt("bp_missions_base_stars", 0).coerceAtLeast(0)
+    fun getMissionsBaseStages(): Int = prefs.getInt("bp_missions_base_stages", 0).coerceAtLeast(0)
+
+    fun ensureDailyMissionsForDate(
+        todayDateStr: String,
+        poolIds: List<String>,
+        currentPops: Int,
+        currentSpecials: Int,
+        currentStars: Int,
+        currentStages: Int
+    ): List<String> {
+        val existingDate = getMissionsDate()
+        val existingIds = getMissionsIds()
+        if (existingDate == todayDateStr && existingIds.size == 3) {
+            return existingIds
+        }
+        val rng = java.util.Random(todayDateStr.hashCode().toLong())
+        val shuffled = poolIds.toMutableList()
+        java.util.Collections.shuffle(shuffled, rng)
+        val picked = shuffled.take(3)
+        prefs.edit()
+            .putString("bp_missions_date", todayDateStr)
+            .putString("bp_missions_ids", picked.joinToString(","))
+            .putInt("bp_mission_prog_0", 0)
+            .putInt("bp_mission_prog_1", 0)
+            .putInt("bp_mission_prog_2", 0)
+            .putBoolean("bp_mission_claimed_0", false)
+            .putBoolean("bp_mission_claimed_1", false)
+            .putBoolean("bp_mission_claimed_2", false)
+            .putInt("bp_missions_base_pops", currentPops.coerceAtLeast(0))
+            .putInt("bp_missions_base_specials", currentSpecials.coerceAtLeast(0))
+            .putInt("bp_missions_base_stars", currentStars.coerceAtLeast(0))
+            .putInt("bp_missions_base_stages", currentStages.coerceAtLeast(0))
+            .apply()
+        return picked
+    }
+
+    // Shop ad-coins daily counter (display-only cap tracking, plain prefs)
+    fun getShopAdCoinsUsedToday(todayDateStr: String): Int {
+        val savedDate = prefs.getString("bp_shop_ad_coins_date", "") ?: ""
+        return if (savedDate == todayDateStr) {
+            prefs.getInt("bp_shop_ad_coins_count", 0).coerceAtLeast(0)
+        } else {
+            0
+        }
+    }
+
+    fun incrementShopAdCoinsUsedToday(todayDateStr: String): Int {
+        val next = getShopAdCoinsUsedToday(todayDateStr) + 1
+        prefs.edit()
+            .putString("bp_shop_ad_coins_date", todayDateStr)
+            .putInt("bp_shop_ad_coins_count", next)
+            .apply()
+        return next
+    }
 
     // Pass 9: 7-Day Daily Gifts track persistence (keys live OUTSIDE signed payload)
     fun getDailyTrackDay(): Int = prefs.getInt("bp_daily_track_day", 1).coerceIn(1, 7)

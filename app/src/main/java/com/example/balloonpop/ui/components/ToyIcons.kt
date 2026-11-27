@@ -30,7 +30,9 @@ enum class ToyGlyph {
     RAINBOW, PERSON, GLOBE, CROWN, GIFT, FLOWER, SUN, GAUGE, BATTERY,
     TROPHY, HAMMER, PALETTE, FRAME, SWORD, FLAME, ROCKET, CANDY, PAW,
     LEAF, WAVE, GEM, SHELL, SPARKLE, COIN, MAP, WHEEL, HOME, REFRESH,
-    CLOCK, FLAG, DASH, CHECK_CIRCLE, SPIRAL, MOON
+    CLOCK, FLAG, DASH, CHECK_CIRCLE, SPIRAL, MOON,
+    PAUSE, CHEST, MORE, BACK, SHOP, INFINITY, CHECKLIST, HELP, CLOSE, PLAY,
+    PLUS, MINUS, DICE, CHEVRON_DOWN, CHEVRON_UP, CHECK, LOTUS
 }
 
 @Composable
@@ -799,6 +801,221 @@ fun ToyIcon(
                 drawPath(moon, tint)
                 drawCircle(color = tint.copy(alpha = 0.8f), radius = 1.5f * u, center = p(18.2f, 5.6f))
                 drawCircle(color = tint.copy(alpha = 0.6f), radius = 1.1f * u, center = p(20.6f, 9.8f))
+            }
+            ToyGlyph.PAUSE -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(5.6f, 4.4f),
+                    size = Size(4.6f * u, 15.2f * u),
+                    cornerRadius = CornerRadius(1.8f * u, 1.8f * u)
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(13.8f, 4.4f),
+                    size = Size(4.6f * u, 15.2f * u),
+                    cornerRadius = CornerRadius(1.8f * u, 1.8f * u)
+                )
+            }
+            ToyGlyph.CHEST -> {
+                // Chest lid (rounded top)
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(3.2f, 5.4f),
+                    size = Size(17.6f * u, 6.2f * u),
+                    cornerRadius = CornerRadius(3.2f * u, 3.2f * u)
+                )
+                // Chest body
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(3.6f, 11.2f),
+                    size = Size(16.8f * u, 8.6f * u),
+                    cornerRadius = CornerRadius(2.2f * u, 2.2f * u)
+                )
+                // Seam band
+                drawRect(
+                    color = Color.Black.copy(alpha = 0.28f),
+                    topLeft = p(3.6f, 10.6f),
+                    size = Size(16.8f * u, 2.0f * u)
+                )
+                // Gold buckle lock
+                drawRoundRect(
+                    color = Color(0xFFFFC93C),
+                    topLeft = p(9.6f, 9.6f),
+                    size = Size(4.8f * u, 5.2f * u),
+                    cornerRadius = CornerRadius(1.4f * u, 1.4f * u)
+                )
+                drawCircle(color = Color.Black.copy(alpha = 0.35f), radius = 1.0f * u, center = p(12f, 12.2f))
+            }
+            ToyGlyph.MORE -> {
+                drawCircle(color = tint, radius = 2.4f * u, center = p(5.4f, 12f))
+                drawCircle(color = tint, radius = 2.4f * u, center = p(12f, 12f))
+                drawCircle(color = tint, radius = 2.4f * u, center = p(18.6f, 12f))
+            }
+            ToyGlyph.BACK -> {
+                val arrow = Path().apply {
+                    moveTo(14.8f * u, 4.6f * u)
+                    lineTo(7.4f * u, 12f * u)
+                    lineTo(14.8f * u, 19.4f * u)
+                }
+                drawPath(arrow, tint, style = Stroke(width = 3.2f * u, cap = StrokeCap.Round))
+            }
+            ToyGlyph.SHOP -> {
+                // Awning top
+                val roof = Path().apply {
+                    moveTo(3.4f * u, 9.6f * u)
+                    lineTo(5.6f * u, 4.4f * u)
+                    lineTo(18.4f * u, 4.4f * u)
+                    lineTo(20.6f * u, 9.6f * u)
+                    close()
+                }
+                drawPath(roof, tint)
+                // Storefront body
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(4.6f, 10.6f),
+                    size = Size(14.8f * u, 9.4f * u),
+                    cornerRadius = CornerRadius(1.8f * u, 1.8f * u)
+                )
+                // Door cutout
+                drawRoundRect(
+                    color = Color.Black.copy(alpha = 0.28f),
+                    topLeft = p(9.8f, 13.6f),
+                    size = Size(4.4f * u, 6.4f * u),
+                    cornerRadius = CornerRadius(1.2f * u, 1.2f * u)
+                )
+            }
+            ToyGlyph.INFINITY -> {
+                drawCircle(
+                    color = tint,
+                    radius = 4.6f * u,
+                    center = p(7.4f, 12f),
+                    style = Stroke(width = 2.8f * u)
+                )
+                drawCircle(
+                    color = tint,
+                    radius = 4.6f * u,
+                    center = p(16.6f, 12f),
+                    style = Stroke(width = 2.8f * u)
+                )
+            }
+            ToyGlyph.CHECKLIST -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(4.6f, 3.4f),
+                    size = Size(14.8f * u, 17.6f * u),
+                    cornerRadius = CornerRadius(2.4f * u, 2.4f * u),
+                    style = Stroke(width = 2.2f * u)
+                )
+                for (rowY in listOf(8.2f, 12.2f, 16.2f)) {
+                    drawCircle(color = tint, radius = 1.3f * u, center = p(8.2f, rowY))
+                    drawLine(
+                        tint,
+                        p(11.2f, rowY),
+                        p(16.4f, rowY),
+                        strokeWidth = 2.0f * u,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            ToyGlyph.HELP -> {
+                drawCircle(
+                    color = tint,
+                    radius = 9.4f * u,
+                    center = p(12f, 12f),
+                    style = Stroke(width = 2.4f * u)
+                )
+                val q = Path().apply {
+                    moveTo(9.2f * u, 9.2f * u)
+                    cubicTo(9.2f * u, 6.8f * u, 14.8f * u, 6.8f * u, 14.8f * u, 9.6f * u)
+                    cubicTo(14.8f * u, 11.4f * u, 12f * u, 11.8f * u, 12f * u, 14f * u)
+                }
+                drawPath(q, tint, style = Stroke(width = 2.4f * u, cap = StrokeCap.Round))
+                drawCircle(color = tint, radius = 1.4f * u, center = p(12f, 17.2f))
+            }
+            ToyGlyph.CLOSE -> {
+                drawLine(tint, p(6.2f, 6.2f), p(17.8f, 17.8f), strokeWidth = 3.0f * u, cap = StrokeCap.Round)
+                drawLine(tint, p(17.8f, 6.2f), p(6.2f, 17.8f), strokeWidth = 3.0f * u, cap = StrokeCap.Round)
+            }
+            ToyGlyph.PLAY -> {
+                val tri = Path().apply {
+                    moveTo(6.8f * u, 4.6f * u)
+                    lineTo(19.6f * u, 12f * u)
+                    lineTo(6.8f * u, 19.4f * u)
+                    close()
+                }
+                drawPath(tri, tint)
+            }
+            ToyGlyph.PLUS -> {
+                drawLine(tint, p(12f, 5.2f), p(12f, 18.8f), strokeWidth = 3.0f * u, cap = StrokeCap.Round)
+                drawLine(tint, p(5.2f, 12f), p(18.8f, 12f), strokeWidth = 3.0f * u, cap = StrokeCap.Round)
+            }
+            ToyGlyph.MINUS -> {
+                drawLine(tint, p(5.2f, 12f), p(18.8f, 12f), strokeWidth = 3.0f * u, cap = StrokeCap.Round)
+            }
+            ToyGlyph.DICE -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = p(4f, 4f),
+                    size = Size(16f * u, 16f * u),
+                    cornerRadius = CornerRadius(3.2f * u, 3.2f * u)
+                )
+                val pip = Color.Black.copy(alpha = 0.35f)
+                drawCircle(pip, radius = 1.5f * u, center = p(8.4f, 8.4f))
+                drawCircle(pip, radius = 1.5f * u, center = p(15.6f, 8.4f))
+                drawCircle(pip, radius = 1.5f * u, center = p(12f, 12f))
+                drawCircle(pip, radius = 1.5f * u, center = p(8.4f, 15.6f))
+                drawCircle(pip, radius = 1.5f * u, center = p(15.6f, 15.6f))
+            }
+            ToyGlyph.CHEVRON_DOWN -> {
+                val pth = Path().apply {
+                    moveTo(5.6f * u, 8.8f * u)
+                    lineTo(12f * u, 15.4f * u)
+                    lineTo(18.4f * u, 8.8f * u)
+                }
+                drawPath(pth, tint, style = Stroke(width = 2.8f * u, cap = StrokeCap.Round))
+            }
+            ToyGlyph.CHEVRON_UP -> {
+                val pth = Path().apply {
+                    moveTo(5.6f * u, 15.4f * u)
+                    lineTo(12f * u, 8.8f * u)
+                    lineTo(18.4f * u, 15.4f * u)
+                }
+                drawPath(pth, tint, style = Stroke(width = 2.8f * u, cap = StrokeCap.Round))
+            }
+            ToyGlyph.CHECK -> {
+                val pth = Path().apply {
+                    moveTo(4.8f * u, 12.6f * u)
+                    lineTo(9.8f * u, 17.6f * u)
+                    lineTo(19.2f * u, 6.8f * u)
+                }
+                drawPath(pth, tint, style = Stroke(width = 3.0f * u, cap = StrokeCap.Round))
+            }
+            ToyGlyph.LOTUS -> {
+                // Center petal
+                val center = Path().apply {
+                    moveTo(12f * u, 5f * u)
+                    quadraticTo(16f * u, 11f * u, 12f * u, 17.5f * u)
+                    quadraticTo(8f * u, 11f * u, 12f * u, 5f * u)
+                    close()
+                }
+                // Left petal
+                val left = Path().apply {
+                    moveTo(5f * u, 10.5f * u)
+                    quadraticTo(9.5f * u, 11.5f * u, 11.4f * u, 17.5f * u)
+                    quadraticTo(6.2f * u, 16.8f * u, 5f * u, 10.5f * u)
+                    close()
+                }
+                // Right petal
+                val right = Path().apply {
+                    moveTo(19f * u, 10.5f * u)
+                    quadraticTo(14.5f * u, 11.5f * u, 12.6f * u, 17.5f * u)
+                    quadraticTo(17.8f * u, 16.8f * u, 19f * u, 10.5f * u)
+                    close()
+                }
+                drawPath(left, tint.copy(alpha = 0.85f))
+                drawPath(right, tint.copy(alpha = 0.85f))
+                drawPath(center, tint)
+                drawLine(tint, p(6f, 19.2f), p(18f, 19.2f), strokeWidth = 2f * u, cap = StrokeCap.Round)
             }
         }
     }

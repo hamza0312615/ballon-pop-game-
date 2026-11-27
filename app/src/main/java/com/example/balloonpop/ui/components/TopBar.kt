@@ -24,16 +24,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.balloonpop.ui.theme.Baloo2FontFamily
 import com.example.balloonpop.ui.theme.DesignTokens
-import com.example.balloonpop.ui.theme.PlumPill
 import com.example.balloonpop.ui.theme.StoryGold
 
 /**
- * Slim single-row Top Resource Bar (Pass 4):
- * - One row only: lives, coins and gems, each as icon + number + "+" button
- * - Subtle glassmorphic container: soft background, drop shadow for depth
- * - Micro-animation on value changes (bounce pulse)
- * - Soft ambient glow pulse on "+" add buttons
+ * Slim single-row Top Resource Bar (Pass 32 Toybox Studio Polish):
+ * - Separate deep violet pills for lives, coins, gems
+ * - Optional leading action (e.g. Back ToyIconButton on Map / Shop)
+ * - Optional streak flame chip at row end when winStreak >= 2 (pink pill, flame glyph, "x{streak}")
+ * - Numbers rendered in Baloo 2 Bold/Black
  */
 @Composable
 fun TopBar(
@@ -43,10 +43,12 @@ fun TopBar(
     maxLives: Int = 5,
     onOpenShop: () -> Unit,
     onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showLives: Boolean = true,
+    winStreak: Int = 0,
+    onStreakClick: (() -> Unit)? = null,
+    leadingContent: (@Composable () -> Unit)? = null
 ) {
-    // Pass 5 (research amendment 1): currency lives in SEPARATE dark translucent
-    // plum pills — never one shared bar — identical on every screen.
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -54,19 +56,23 @@ fun TopBar(
         horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space8),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        // 1. Lives Heart Segment
-        ResourceSegment(
-            currencyType = "heart",
-            value = "$lives/$maxLives",
-            textColor = Color(0xFFFFF1F2),
-            showAdd = true,
-            onAddClick = onOpenShop,
-            onSegmentClick = onOpenShop,
-            testTag = "top_lives_badge",
-            modifier = Modifier.weight(1f)
-        )
+        if (leadingContent != null) {
+            leadingContent()
+        }
 
-        // 2. Coins Segment (icon + number + plus, same as every other segment)
+        if (showLives) {
+            ResourceSegment(
+                currencyType = "heart",
+                value = "$lives/$maxLives",
+                textColor = Color(0xFFFFF1F2),
+                showAdd = true,
+                onAddClick = onOpenShop,
+                onSegmentClick = onOpenShop,
+                testTag = "top_lives_badge",
+                modifier = Modifier.weight(1f)
+            )
+        }
+
         ResourceSegment(
             currencyType = "coin",
             value = String.format("%,d", coins),
@@ -78,7 +84,6 @@ fun TopBar(
             modifier = Modifier.weight(1.15f)
         )
 
-        // 3. Gems Segment
         ResourceSegment(
             currencyType = "gem",
             value = String.format("%,d", gems),
@@ -88,6 +93,60 @@ fun TopBar(
             onSegmentClick = onOpenShop,
             testTag = "top_gems_badge",
             modifier = Modifier.weight(1f)
+        )
+
+        if (winStreak >= 2 && onStreakClick != null) {
+            StreakFlameChip(
+                streak = winStreak,
+                onClick = onStreakClick
+            )
+        }
+    }
+}
+
+@Composable
+fun StreakFlameChip(
+    streak: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) 0.92f else 1f,
+        animationSpec = DesignTokens.ButtonPressSpring,
+        label = "streakChipScale"
+    )
+    Row(
+        modifier = modifier
+            .scale(scale)
+            .defaultMinSize(minHeight = 40.dp)
+            .shadow(4.dp, DesignTokens.ShapePill, spotColor = Color(0x66BE123C))
+            .clip(DesignTokens.ShapePill)
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFFFF8FAB), Color(0xFFF43F5E))
+                )
+            )
+            .border(1.5.dp, Color.White.copy(alpha = 0.75f), DesignTokens.ShapePill)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .testTag("top_streak_chip")
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        ToyIcon(glyph = ToyGlyph.FLAME, size = 15.dp, tint = Color(0xFFFFF59D))
+        Text(
+            text = "x$streak",
+            fontFamily = Baloo2FontFamily,
+            fontWeight = FontWeight.Black,
+            fontSize = 13.sp,
+            color = Color.White,
+            maxLines = 1
         )
     }
 }
@@ -111,7 +170,6 @@ private fun ResourceSegment(
         label = "segment_press"
     )
 
-    // Micro-animation bounce on value change
     var bounceState by remember { mutableFloatStateOf(1f) }
     var prevValue by remember { mutableStateOf(value) }
     LaunchedEffect(value) {
@@ -131,7 +189,6 @@ private fun ResourceSegment(
         label = "value_bounce"
     )
 
-    // Soft continuous glow pulse for the "+" button
     val infiniteTransition = rememberInfiniteTransition(label = "add_glow")
     val addPulse by infiniteTransition.animateFloat(
         initialValue = 0.96f,
@@ -166,27 +223,26 @@ private fun ResourceSegment(
                 onClick = onSegmentClick
             )
             .testTag(testTag)
-            .padding(horizontal = DesignTokens.Space8, vertical = 6.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        // Uniform 24dp Icon Container
         Box(
-            modifier = Modifier.size(24.dp),
+            modifier = Modifier.size(22.dp),
             contentAlignment = Alignment.Center
         ) {
             CurrencyArt(
                 type = currencyType,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
 
-        Spacer(modifier = Modifier.width(DesignTokens.Space4))
+        Spacer(modifier = Modifier.width(3.dp))
 
-        // Uniform Typography with value bounce
         Text(
             text = value,
             color = textColor,
+            fontFamily = Baloo2FontFamily,
             fontWeight = FontWeight.Black,
             fontSize = DesignTokens.SizeBody,
             maxLines = 1,
@@ -194,27 +250,21 @@ private fun ResourceSegment(
         )
 
         if (showAdd) {
-            Spacer(modifier = Modifier.width(DesignTokens.Space4))
-
-            // Consistent Add "+" Button with glowing pulse. Kept compact so the bar
-            // stays one slim row; the whole segment is also tappable to the shop.
+            Spacer(modifier = Modifier.width(3.dp))
             Box(
                 modifier = Modifier
-                    .size(32.dp)
+                    .size(28.dp)
                     .clickable(onClick = onAddClick),
                 contentAlignment = Alignment.Center
             ) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(19.dp)
                         .scale(addPulse)
                         .clip(CircleShape)
                         .background(
                             Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFFFFD166),
-                                    StoryGold
-                                )
+                                listOf(Color(0xFFFFD166), StoryGold)
                             )
                         )
                         .border(1.2.dp, Color(0xFFFFE9A8), CircleShape),
@@ -224,7 +274,7 @@ private fun ResourceSegment(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add",
                         tint = Color(0xFF2A1B4E),
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(12.dp)
                     )
                 }
             }

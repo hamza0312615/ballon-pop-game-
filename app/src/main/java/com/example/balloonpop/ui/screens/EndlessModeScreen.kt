@@ -1,31 +1,25 @@
 package com.example.balloonpop.ui.screens
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.*
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material3.Icon
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -33,22 +27,43 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.balloonpop.model.GameMode
+import com.example.balloonpop.ui.components.JewelButton
+import com.example.balloonpop.ui.components.JewelButtonStyle
+import com.example.balloonpop.ui.components.StageWorldBackdrop
+import com.example.balloonpop.ui.components.TopBar
+import com.example.balloonpop.ui.components.ToyGlyph
+import com.example.balloonpop.ui.components.ToyIcon
+import com.example.balloonpop.ui.components.ToyIconButton
+import com.example.balloonpop.ui.components.ToyPanelCard
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.CreamTextMuted
 import com.example.balloonpop.ui.theme.DesignTokens
 import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyCyanTop
+import com.example.balloonpop.ui.theme.ToyGoldHighlight
+import com.example.balloonpop.ui.theme.ToyGoldTop
+import com.example.balloonpop.ui.theme.ToyLimeLight
+import com.example.balloonpop.ui.theme.ToyLimeMid
+import com.example.balloonpop.ui.theme.ToyPinkTop
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
+
+private data class EndlessDoorSpec(
+    val mode: GameMode,
+    val title: String,
+    val glyph: ToyGlyph,
+    val accent: Color,
+    val ruleChips: List<String>,
+    val extraBadge: String? = null,
+    val testTag: String
+)
 
 /**
- * Endless Modes Screen.
- * Exact implementation of the reference design (Image 2):
- * - Top Currency HUD: 3 glass capsules for Hearts, Coins, and Gems
- * - Centered bold "ENDLESS MODES" title + "Survive endless waves — set record high scores"
- * - 4 High-end glowing mode cards:
- *   1. Classic Survival (Emerald theme with bullseye icon, "SURVIVAL" tag & checkmark)
- *   2. Time Rush (Golden amber with stopwatch & "BLITZ" tag)
- *   3. Arcade Frenzy (Fire flame red-orange & "CHAOS" tag)
- *   4. Zen Popping (Calm teal lotus & "ZEN" tag)
- * - Large Bottom Hero Pill Button ("START [MODE] - tap to enter the arena")
- * - Deep cosmic space background with floating balloon silhouettes and soft light rays
+ * Pass 32 Step 8: Endless Modes Screen.
+ * StageWorldBackdrop, standard TopBar + back ToyIconButton, 4 Toy Panel door
+ * cards with crisp rule chips and personal bests, gold rim on selection, and
+ * one lime START hero at the bottom.
  */
 @Composable
 fun EndlessModeScreen(
@@ -60,555 +75,306 @@ fun EndlessModeScreen(
     timeRushBest: Int = 0,
     arcadeBest: Int = 0,
     zenBest: Int = 0,
-    lives: Int = 124,
-    coins: Int = 8540,
-    gems: Int = 320
+    lives: Int = 3,
+    coins: Int = 0,
+    gems: Int = 0,
+    winStreak: Int = 0,
+    onOpenShop: () -> Unit = {},
+    onOpenSettings: () -> Unit = {}
 ) {
     var selectedMode by remember { mutableStateOf(GameMode.CLASSIC) }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "endless_ambient")
-    val glowPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = EaseInOutSine),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "glow_pulse"
-    )
-
-    // Deep navy/indigo game theme background with subtle gradient depth
-    val cosmicGradient = Brush.verticalGradient(
+    val doors = remember {
         listOf(
-            Color(0xFF171233),
-            Color(0xFF241A4D),
-            Color(0xFF2C2160),
-            Color(0xFF241A4D),
-            Color(0xFF171233)
+            EndlessDoorSpec(
+                mode = GameMode.CLASSIC,
+                title = "Classic Survival",
+                glyph = ToyGlyph.TARGET,
+                accent = ToyLimeMid,
+                ruleChips = listOf("3 lives", "5 misses"),
+                testTag = "mode_card_classic"
+            ),
+            EndlessDoorSpec(
+                mode = GameMode.TIME_RUSH,
+                title = "Time Rush",
+                glyph = ToyGlyph.CLOCK,
+                accent = ToyGoldTop,
+                ruleChips = listOf("60 seconds", "Beat the clock"),
+                testTag = "mode_card_time_rush"
+            ),
+            EndlessDoorSpec(
+                mode = GameMode.ARCADE,
+                title = "Arcade Frenzy",
+                glyph = ToyGlyph.FLAME,
+                accent = ToyPinkTop,
+                ruleChips = listOf("Fast & wild", "Big combos"),
+                testTag = "mode_card_arcade"
+            ),
+            EndlessDoorSpec(
+                mode = GameMode.ZEN,
+                title = "Zen Popping",
+                glyph = ToyGlyph.LOTUS,
+                accent = ToyCyanTop,
+                ruleChips = listOf("No losing", "Just relax"),
+                extraBadge = "GREAT FOR PRACTICE",
+                testTag = "mode_card_zen"
+            )
         )
-    )
+    }
 
-    Box(
+    fun bestFor(mode: GameMode): Int = when (mode) {
+        GameMode.CLASSIC -> classicBest
+        GameMode.TIME_RUSH -> timeRushBest
+        GameMode.ARCADE -> arcadeBest
+        GameMode.ZEN -> zenBest
+        GameMode.CAMPAIGN -> highScore
+    }
+
+    StageWorldBackdrop(
         modifier = modifier
             .fillMaxSize()
-            .background(cosmicGradient)
-            .testTag("endless_modes_screen")
+            .testTag("endless_mode_screen")
     ) {
-        // 1. Ambient Background: Atmospheric Light Streaks & Faint Balloon Silhouettes
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // Soft diagonal light beams
-            val beamPath = Path().apply {
-                moveTo(w * 0.10f, 0f)
-                lineTo(w * 0.45f, 0f)
-                lineTo(w * 0.05f, h * 0.55f)
-                lineTo(0f, h * 0.40f)
-                close()
-            }
-            drawPath(
-                path = beamPath,
-                color = Color(0x0C38BDF8)
-            )
-
-            // Faint floating balloon outlines at ~5% opacity
-            val ambientBalloons = listOf(
-                Offset(w * 0.08f, h * 0.22f) to 26f,
-                Offset(w * 0.92f, h * 0.16f) to 32f,
-                Offset(w * 0.06f, h * 0.56f) to 28f,
-                Offset(w * 0.94f, h * 0.44f) to 24f,
-                Offset(w * 0.90f, h * 0.70f) to 34f,
-                Offset(w * 0.12f, h * 0.85f) to 22f
-            )
-
-            for ((pos, r) in ambientBalloons) {
-                drawCircle(
-                    color = Color.White.copy(alpha = 0.04f),
-                    radius = r,
-                    center = pos
-                )
-                // String
-                drawLine(
-                    color = Color.White.copy(alpha = 0.03f),
-                    start = Offset(pos.x, pos.y + r),
-                    end = Offset(pos.x - 4f, pos.y + r + 24f),
-                    strokeWidth = 1.2f
-                )
-            }
-        }
-
-        // 2. Main Foreground Layout
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(DesignTokens.ScreenPadding),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
+                .padding(horizontal = DesignTokens.ScreenPadding, vertical = DesignTokens.Space12),
+            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)
         ) {
-            // Top Section: Back Button + Currency Capsules + Titles
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                // Top Row: Back Button only.
-                // Pass 18: the 3 local glass resource capsules (hearts/coins/
-                // gems) were removed — the global TopBar already shows the
-                // same values on this screen, and the two bars disagreed
-                // (global "3/5" hearts vs a local single heart).
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.Start,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Back button
-                    Box(
-                        modifier = Modifier
-                            .size(DesignTokens.IconButtonSize)
-                            .clip(CircleShape)
-                            .background(Color(0x2AFFFFFF))
-                            .border(1.dp, Color(0x3AFFFFFF), CircleShape)
-                            .clickable { onClose() }
-                            .testTag("endless_back_button"),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
-
-                // Title & Subtitle Lockup
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Space4)
-                ) {
-                    Text(
-                        text = "ENDLESS MODES",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = DesignTokens.TypeTierTitle,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White,
-                        letterSpacing = 0.8.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            TopBar(
+                coins = coins,
+                gems = gems,
+                lives = lives,
+                maxLives = 3,
+                showLives = false,
+                winStreak = winStreak,
+                onOpenShop = onOpenShop,
+                onOpenSettings = onOpenSettings,
+                leadingContent = {
+                    ToyIconButton(
+                        glyph = ToyGlyph.BACK,
+                        contentDescription = "Back",
+                        style = JewelButtonStyle.PLUM,
+                        size = 44.dp,
+                        iconSize = 20.dp,
+                        testTag = "endless_back_button",
+                        onClick = onClose
                     )
-
-                    Text(
-                        text = "Survive endless waves — set record high scores",
-                        fontFamily = NunitoFontFamily,
-                        fontSize = DesignTokens.TypeTierBody,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFCDB8EC),
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    if (highScore > 0) {
-                        Box(
-                            modifier = Modifier
-                                .clip(DesignTokens.ShapeSmall)
-                                .background(Color(0x33F59E0B))
-                                .border(1.dp, Color(0x99F59E0B), DesignTokens.ShapeSmall)
-                                .padding(horizontal = DesignTokens.Space12, vertical = DesignTokens.Space4)
-                        ) {
-                            Text(
-                                text = "BEST: $highScore",
-                                fontFamily = Baloo2FontFamily,
-                                fontSize = DesignTokens.TypeTierCaption,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFEF3C7),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
                 }
-            }
-
-            // Middle Section: 4 Mode Cards (Harmonious Modern Palette)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = DesignTokens.Space4),
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)
-            ) {
-                // Card 1: Classic Survival (Emerald Cyan Accent)
-                EndlessModeCard(
-                    title = "Classic Survival",
-                    subtitle = "3 Lives • Increasing Speed",
-                    mode = GameMode.CLASSIC,
-                    badgeText = "SURVIVAL",
-                    accentColor = Color(0xFF10B981),
-                    badgeBgColor = Color(0x3310B981),
-                    badgeTextColor = Color(0xFFB9F58A),
-                    isSelected = selectedMode == GameMode.CLASSIC,
-                    glowPulse = glowPulse,
-                    bestScore = classicBest,
-                    onClick = { selectedMode = GameMode.CLASSIC },
-                    testTag = "mode_card_classic"
-                )
-
-                // Card 2: Time Rush (Golden Amber Accent)
-                EndlessModeCard(
-                    title = "Time Rush",
-                    subtitle = "60 Seconds • Fast Spawns",
-                    mode = GameMode.TIME_RUSH,
-                    badgeText = "BLITZ",
-                    accentColor = Color(0xFFF59E0B),
-                    badgeBgColor = Color(0x33F59E0B),
-                    badgeTextColor = Color(0xFFFFE29A),
-                    isSelected = selectedMode == GameMode.TIME_RUSH,
-                    glowPulse = glowPulse,
-                    bestScore = timeRushBest,
-                    onClick = { selectedMode = GameMode.TIME_RUSH },
-                    testTag = "mode_card_time_rush"
-                )
-
-                // Card 3: Arcade Frenzy (Sunset Coral / Flame Accent)
-                EndlessModeCard(
-                    title = "Arcade Frenzy",
-                    subtitle = "Power-ups & Bomb Waves",
-                    mode = GameMode.ARCADE,
-                    badgeText = "CHAOS",
-                    accentColor = Color(0xFFFF5722),
-                    badgeBgColor = Color(0x33FF5722),
-                    badgeTextColor = Color(0xFFFFCCBC),
-                    isSelected = selectedMode == GameMode.ARCADE,
-                    glowPulse = glowPulse,
-                    bestScore = arcadeBest,
-                    onClick = { selectedMode = GameMode.ARCADE },
-                    testTag = "mode_card_arcade"
-                )
-
-                // Card 4: Zen Popping (Tranquil Teal Accent)
-                EndlessModeCard(
-                    title = "Zen Popping",
-                    subtitle = "No Bombs • Relaxing Ambient",
-                    mode = GameMode.ZEN,
-                    badgeText = "ZEN",
-                    accentColor = Color(0xFFA6F750),
-                    badgeBgColor = Color(0x334A90C4),
-                    badgeTextColor = Color(0xFFBAE6FD),
-                    isSelected = selectedMode == GameMode.ZEN,
-                    glowPulse = glowPulse,
-                    bestScore = zenBest,
-                    onClick = { selectedMode = GameMode.ZEN },
-                    testTag = "mode_card_zen"
-                )
-            }
-
-            // Bottom Section: Big Hero Pill Button
-            val (heroGradient, heroLabel) = when (selectedMode) {
-                GameMode.CLASSIC -> listOf(Color(0xFF10B981), Color(0xFF059669)) to "START CLASSIC"
-                GameMode.TIME_RUSH -> listOf(Color(0xFFF59E0B), Color(0xFFD97706)) to "START TIME RUSH"
-                GameMode.ARCADE -> listOf(Color(0xFFFF5722), Color(0xFFDC2626)) to "START ARCADE"
-                GameMode.ZEN -> listOf(Color(0xFFA6F750), Color(0xFF63C70A)) to "START ZEN"
-                else -> listOf(Color(0xFF10B981), Color(0xFF059669)) to "START GAME"
-            }
-
-            val buttonInteraction = remember { MutableInteractionSource() }
-            val isPressed by buttonInteraction.collectIsPressedAsState()
-            val buttonScale by animateFloatAsState(
-                targetValue = if (isPressed) 0.96f else 1.0f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                label = "hero_button_scale"
             )
 
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = DesignTokens.ButtonMinHeight)
-                    .scale(buttonScale)
-                    .shadow(16.dp, DesignTokens.ShapeLarge, spotColor = heroGradient[0])
-                    .clip(DesignTokens.ShapeLarge)
-                    .background(Brush.horizontalGradient(heroGradient))
-                    .border(
-                        width = 1.5.dp,
-                        brush = Brush.verticalGradient(
-                            listOf(Color.White.copy(alpha = 0.60f), Color.White.copy(alpha = 0.20f))
-                        ),
-                        shape = DesignTokens.ShapeLarge
-                    )
-                    .clickable(
-                        interactionSource = buttonInteraction,
-                        indication = null,
-                        onClick = { onStartMode(selectedMode) }
-                    )
-                    .testTag("endless_start_button"),
-                contentAlignment = Alignment.Center
+            // Header Title
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
-                // Top shine highlight
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(0.9f)
-                        .height(20.dp)
-                        .align(Alignment.TopCenter)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(Color.White.copy(alpha = 0.35f), Color.Transparent)
-                            )
-                        )
+                Text(
+                    text = "ENDLESS MODES",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Black,
+                    color = CreamText,
+                    letterSpacing = 1.sp,
+                    textAlign = TextAlign.Center
                 )
+                Text(
+                    text = "Pick an arena and chase your best score",
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CreamTextMuted,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(vertical = DesignTokens.Space8)
-                ) {
-                    Text(
-                        text = heroLabel,
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = DesignTokens.SizeH2,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "tap to enter the arena",
-                        fontFamily = NunitoFontFamily,
-                        // Pass 20: subtext slightly larger/brighter
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+            // 4 Toy Panel Mode Door Cards
+            LazyColumn(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                contentPadding = PaddingValues(vertical = 4.dp)
+            ) {
+                items(doors, key = { it.mode.name }) { spec ->
+                    EndlessDoorCard(
+                        spec = spec,
+                        bestScore = bestFor(spec.mode),
+                        isSelected = selectedMode == spec.mode,
+                        onSelect = { selectedMode = spec.mode }
                     )
                 }
             }
+
+            // Single Lime START Hero
+            val selectedSpec = doors.first { it.mode == selectedMode }
+            JewelButton(
+                text = "START ${selectedSpec.title.uppercase()}",
+                style = JewelButtonStyle.SUNSET,
+                minHeight = 56.dp,
+                testTag = "endless_start_button",
+                leading = {
+                    ToyIcon(glyph = ToyGlyph.PLAY, size = 18.dp, tint = Color.White)
+                },
+                onClick = { onStartMode(selectedMode) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 4.dp)
+            )
         }
     }
 }
 
-/**
- * High-End Mode Card with unified card background and luminous accent glow.
- */
 @Composable
-private fun EndlessModeCard(
-    title: String,
-    subtitle: String,
-    mode: GameMode,
-    badgeText: String,
-    accentColor: Color,
-    badgeBgColor: Color,
-    badgeTextColor: Color,
+private fun EndlessDoorCard(
+    spec: EndlessDoorSpec,
+    bestScore: Int,
     isSelected: Boolean,
-    glowPulse: Float,
-    bestScore: Int = 0,
-    onClick: () -> Unit,
-    testTag: String,
-    modifier: Modifier = Modifier
+    onSelect: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.97f else 1.0f,
+        targetValue = if (isPressed) 0.97f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "card_scale"
+        label = "endless_door_scale"
     )
 
-    val borderBrush = if (isSelected) {
-        Brush.horizontalGradient(
-            listOf(
-                accentColor,
-                accentColor.copy(alpha = 0.85f),
-                accentColor
-            )
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(
-                Color(0x2AFFFFFF),
-                Color(0x10FFFFFF)
-            )
-        )
-    }
-
-    // Pass 5 (amendment 10): endless cards are jewel tiles on the plum world.
-    val cardBg = if (isSelected) {
-        Color(0xF02C2160)
-    } else {
-        Color(0xE6241A4D)
-    }
-
-    Box(
-        modifier = modifier
+    ToyPanelCard(
+        modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 84.dp)
             .scale(scale)
-            .shadow(
-                elevation = if (isSelected) 12.dp else 2.dp,
-                shape = DesignTokens.ShapeCardStory,
-                spotColor = if (isSelected) accentColor else Color.Transparent
-            )
-            .clip(DesignTokens.ShapeCardStory)
-            .background(cardBg)
-            .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                brush = borderBrush,
-                shape = DesignTokens.ShapeCardStory
-            )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick
+                onClick = onSelect
             )
-            .testTag(testTag)
-            .padding(horizontal = DesignTokens.Space16, vertical = DesignTokens.Space12),
-        contentAlignment = Alignment.Center
+            .testTag(spec.testTag),
+        borderColor = if (isSelected) ToyGoldTop else ToyVioletPanelLight,
+        borderWidth = if (isSelected) 2.5.dp else 2.dp,
+        cornerRadius = 22.dp,
+        contentPadding = PaddingValues(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Left: Squircle Icon Tile + Title & Subtitle
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                modifier = Modifier.weight(1f)
-            ) {
-                // Squircle Icon Tile with Deep Gradient & Vector EndlessModeArt
-                Box(
-                    modifier = Modifier
-                        .size(50.dp)
-                        .clip(DesignTokens.ShapeSmall)
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    accentColor.copy(alpha = 0.75f),
-                                    accentColor.copy(alpha = 0.35f)
-                                )
-                            )
+            // Emblem Well
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(spec.accent.copy(alpha = 0.28f), ToyVioletPanelDark)
                         )
-                        .border(
-                            width = 1.2.dp,
-                            color = Color.White.copy(alpha = 0.35f),
-                            shape = DesignTokens.ShapeSmall
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    com.example.balloonpop.ui.components.EndlessModeArt(
-                        mode = mode,
-                        modifier = Modifier.size(34.dp)
                     )
-                }
-
-                // Text Description
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(DesignTokens.Space4)
-                ) {
-                    Text(
-                        text = title,
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = DesignTokens.SizeH2,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    Text(
-                        text = subtitle,
-                        fontFamily = NunitoFontFamily,
-                        fontSize = DesignTokens.TypeTierCaption,
-                        fontWeight = FontWeight.Medium,
-                        color = Color(0xFFCDB8EC),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    // Pass 5 (amendment 10): BEST is the card's biggest
-                    // number — a gold ribbon chip, display type, plum text.
-                    // Always rendered (even at 0) so every card keeps the same
-                    // height and the BEST chip sits in the same place.
-                    Box(
-                        modifier = Modifier
-                            .clip(DesignTokens.ShapePill)
-                            .background(DesignTokens.GoldFaceGradient)
-                            .padding(horizontal = 10.dp, vertical = 2.dp)
-                    ) {
-                        if (bestScore > 0) {
-                            Text(
-                                text = "BEST ${String.format("%,d", bestScore)}",
-                                fontFamily = Baloo2FontFamily,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF2A1B4E),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else {
-                            // Pass 20: "BEST —" read as a broken value; an
-                            // unplayed mode now says so in words.
-                            Text(
-                                text = "Not played yet",
-                                fontFamily = NunitoFontFamily,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF2A1B4E),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
+                    .border(
+                        width = 1.5.dp,
+                        color = if (isSelected) ToyGoldTop else spec.accent.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(16.dp)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                ToyIcon(glyph = spec.glyph, size = 28.dp, tint = spec.accent)
             }
 
-            // Right: Circular Checkmark (if selected) + Pill Badge Tag.
-            // The check slot is always reserved so the badge sits in the
-            // same place on selected and unselected cards alike.
             Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space4)
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Box(
-                    modifier = Modifier.size(22.dp),
-                    contentAlignment = Alignment.Center
+                // Title + Selected check or Extra badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    Text(
+                        text = spec.title,
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (isSelected) ToyGoldHighlight else CreamText,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     if (isSelected) {
                         Box(
                             modifier = Modifier
-                                .size(22.dp)
-                                .clip(CircleShape)
-                                .background(accentColor),
+                                .size(24.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(ToyGoldTop),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Check,
-                                contentDescription = "Selected",
-                                tint = Color(0xFF070B18),
-                                modifier = Modifier.size(15.dp)
+                            ToyIcon(glyph = ToyGlyph.CHECK, size = 14.dp, tint = Color(0xFF280C40))
+                        }
+                    }
+                }
+
+                // Rule Chips Row
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    spec.ruleChips.forEach { chipText ->
+                        Box(
+                            modifier = Modifier
+                                .clip(DesignTokens.ShapePill)
+                                .background(ToyVioletPanelDark)
+                                .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.7f), DesignTokens.ShapePill)
+                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = chipText,
+                                fontFamily = NunitoFontFamily,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = CreamText
+                            )
+                        }
+                    }
+                    if (spec.extraBadge != null) {
+                        Box(
+                            modifier = Modifier
+                                .clip(DesignTokens.ShapePill)
+                                .background(ToyLimeMid.copy(alpha = 0.22f))
+                                .border(1.dp, ToyLimeLight, DesignTokens.ShapePill)
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Text(
+                                text = spec.extraBadge,
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Black,
+                                color = ToyLimeLight,
+                                maxLines = 1
                             )
                         }
                     }
                 }
 
-                // Tag Badge (SURVIVAL, BLITZ, CHAOS, ZEN)
-                Box(
-                    modifier = Modifier
-                        .clip(DesignTokens.ShapeSmall)
-                        .background(badgeBgColor)
-                        .border(1.dp, accentColor.copy(alpha = 0.6f), DesignTokens.ShapeSmall)
-                        .padding(horizontal = DesignTokens.Space8, vertical = DesignTokens.Space4),
-                    contentAlignment = Alignment.Center
+                // Personal Best Chip
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    ToyIcon(
+                        glyph = ToyGlyph.TROPHY,
+                        size = 14.dp,
+                        tint = if (bestScore > 0) ToyGoldHighlight else CreamTextMuted
+                    )
                     Text(
-                        text = badgeText,
-                        fontFamily = NunitoFontFamily,
-                        fontSize = DesignTokens.SizeMicro,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = badgeTextColor,
-                        letterSpacing = 0.6.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = if (bestScore > 0) {
+                            "BEST ${String.format("%,d", bestScore)}"
+                        } else {
+                            "Set your first record!"
+                        },
+                        fontFamily = if (bestScore > 0) Baloo2FontFamily else NunitoFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (bestScore > 0) ToyGoldHighlight else CreamTextMuted
                     )
                 }
             }

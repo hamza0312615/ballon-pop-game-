@@ -356,7 +356,7 @@ fun StarsDisplay3D(
                     )
                     .border(
                         width = 2.5.dp,
-                        color = if (isEarned) Color(0xFFFFFBEB) else Color(0xFFCDB8EC),
+                        color = if (isEarned) Color(0xFFFFFBEB) else com.example.balloonpop.ui.theme.CreamTextMuted,
                         shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
@@ -701,6 +701,26 @@ enum class MascotMood {
     JOYFUL, HAPPY, NEUTRAL, SAD
 }
 
+enum class PopsterMood {
+    CHEER, ENCOURAGE, HAPPY, NEUTRAL, SAD
+}
+
+@Composable
+fun PopsterMascot(
+    mood: PopsterMood = PopsterMood.CHEER,
+    size: Dp = 64.dp,
+    modifier: Modifier = Modifier
+) {
+    val mapped = when (mood) {
+        PopsterMood.CHEER -> MascotMood.JOYFUL
+        PopsterMood.ENCOURAGE -> MascotMood.HAPPY
+        PopsterMood.HAPPY -> MascotMood.HAPPY
+        PopsterMood.NEUTRAL -> MascotMood.NEUTRAL
+        PopsterMood.SAD -> MascotMood.SAD
+    }
+    MascotCharacter(mood = mapped, size = size, modifier = modifier)
+}
+
 /**
  * Cute Floating Cloud Decoration
  */
@@ -742,10 +762,10 @@ fun ResumeCountdownOverlay(
     }
 
     val (colors, text) = when (count) {
-        3 -> listOf(Color(0xFFA6F750), Color(0xFF63C70A)) to "3"
-        2 -> listOf(Color(0xFFFFB703), Color(0xFFFB8500)) to "2"
-        1 -> listOf(Color(0xFFC93A5E), Color(0xFFE11D48)) to "1"
-        else -> listOf(Color(0xFF22C55E), Color(0xFF15803D)) to "GO!"
+        3 -> listOf(HeroLimeTop, HeroLimeBottom) to "3"
+        2 -> listOf(ToyOrangeTop, ToyOrangeBottom) to "2"
+        1 -> listOf(Color(0xFFFF8FAB), Color(0xFFF43F5E)) to "1"
+        else -> listOf(HeroLimeTop, HeroLimeBottom) to "GO!"
     }
 
     val interactionSource = remember { MutableInteractionSource() }
@@ -753,7 +773,7 @@ fun ResumeCountdownOverlay(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0x880A0A14))
+            .background(ToyDialogScrim)
             .clickable(interactionSource = interactionSource, indication = null) { /* intercept clicks during countdown */ },
         contentAlignment = Alignment.Center
     ) {
@@ -764,17 +784,18 @@ fun ResumeCountdownOverlay(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF161626))
-                    .border(1.5.dp, Color(0xFF2E2E48), RoundedCornerShape(16.dp))
+                    .clip(DesignTokens.ShapePill)
+                    .background(ToyPanelGradient)
+                    .border(2.dp, ToyGold, DesignTokens.ShapePill)
                     .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "RESUMING GAME...",
-                    fontSize = 13.sp,
+                    text = "GET READY...",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 14.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color(0xFF2F6DB3),
-                    letterSpacing = 2.sp
+                    color = ToyGold,
+                    letterSpacing = 1.6.sp
                 )
             }
 
@@ -789,9 +810,10 @@ fun ResumeCountdownOverlay(
             ) {
                 Text(
                     text = text,
-                    fontSize = if (count > 0) 56.sp else 34.sp,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = if (count > 0) 56.sp else 36.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color.White,
+                    color = if (count == 3 || count == 0) Color(0xFF1A4301) else Color.White,
                     textAlign = TextAlign.Center
                 )
             }
@@ -800,7 +822,7 @@ fun ResumeCountdownOverlay(
 }
 
 /**
- * Vibrant Stage Splash Overlay for New Stage / Next Level Transition
+ * Toybox Stage Splash Overlay for New Stage / Next Level Transition (no JellyButton, no emoji)
  */
 @Composable
 fun StageIntroSplash(
@@ -815,134 +837,94 @@ fun StageIntroSplash(
     val infiniteTransition = rememberInfiniteTransition(label = "splash_pulse")
     val pulseScale by infiniteTransition.animateFloat(
         initialValue = 1.0f,
-        targetValue = 1.06f,
+        targetValue = 1.035f,
         animationSpec = infiniteRepeatable(
-            animation = tween(650, easing = FastOutSlowInEasing),
+            animation = tween(1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "pulse"
     )
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xAA0A0518))
-            .clickable { onStart() }
-            .padding(16.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 380.dp)
-                .shadow(24.dp, RoundedCornerShape(28.dp), spotColor = Color(0xFFFFD700))
-                .clip(RoundedCornerShape(28.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xFF181426),
-                            Color(0xFF100E1C),
-                            Color(0xFF08070F)
-                        )
-                    )
-                )
-                .border(2.5.dp, Color(0xFFFFD700), RoundedCornerShape(28.dp))
-                .padding(20.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            // Mascot Cheering
-            MascotCharacter(mood = MascotMood.JOYFUL, size = 68.dp)
-
-            // Header Banner
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF4A3205))
-                    .border(1.5.dp, Color(0xFFFFD700), RoundedCornerShape(16.dp))
-                    .padding(horizontal = 18.dp, vertical = 6.dp)
-            ) {
-                Text(
-                    text = if (level > 0) "✦ STAGE $level ✦" else "✦ CHALLENGE ✦",
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color(0xFFFFE29A),
-                    letterSpacing = 1.5.sp
-                )
-            }
-
-            // Goal Details Container
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xFF161628))
-                    .border(1.5.dp, Color(0xFF7A3EAE), RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    ToyIcon(glyph = ToyGlyph.BALLOON, size = 19.dp, tint = Color(0xFFFF7BAC))
-                    Text(
-                        text = "POP $targetPops BALLOONS TO WIN!",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White
-                    )
-                }
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "⏱️ Time: ${timeLimit}s",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFA6F750)
-                    )
-                    Text(
-                        text = "Max Misses: $maxMissesAllowed",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFB3B3)
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(Color(0x33EF4444))
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "Miss > $maxMissesAllowed balloons = Game Over!",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color(0xFFFFB3B3),
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            // Action Button
-            JellyButton(
-                text = "LET'S POP! ▶",
+    ToyPanelDialog(
+        onDismiss = onStart,
+        ribbonText = if (level > 0) "STAGE $level" else "CHALLENGE",
+        showClose = false,
+        usePlatformDialog = false,
+        mascotSlot = {
+            PopsterMascot(mood = PopsterMood.CHEER, size = 66.dp)
+        },
+        heroSlot = {
+            JewelButton(
+                text = "LET'S POP!",
                 onClick = onStart,
-                height = 54.dp,
-                fontSize = 18,
-                colorVariant = JellyColorVariant.GREEN,
+                style = JewelButtonStyle.SUNSET,
+                minHeight = 54.dp,
+                leading = {
+                    ToyIcon(glyph = ToyGlyph.PLAY, size = 18.dp, tint = JewelButtonStyle.SUNSET.textColor, modifier = Modifier.padding(end = 6.dp))
+                },
                 testTag = "stage_splash_start_button",
                 modifier = Modifier
                     .fillMaxWidth()
                     .scale(pulseScale)
             )
+        },
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(ToyPanelInsetGradient)
+                .border(1.5.dp, ToyVioletPanelLight, RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                ToyIcon(glyph = ToyGlyph.BALLOON, size = 19.dp, tint = Color(0xFFFF8FAB))
+                Text(
+                    text = "Pop $targetPops balloons to win!",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    color = CreamText
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ToyIcon(glyph = ToyGlyph.CLOCK, size = 14.dp, tint = HeroLimeTop)
+                    Text(
+                        text = "${timeLimit}s",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HeroLimeTop
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ToyIcon(glyph = ToyGlyph.WARNING, size = 14.dp, tint = ToyGold)
+                    Text(
+                        text = "Max Misses: $maxMissesAllowed",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ToyGold
+                    )
+                }
+            }
         }
     }
 }

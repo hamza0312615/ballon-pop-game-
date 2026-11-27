@@ -583,19 +583,29 @@ object StageRecipes {
      * from stage 8). Null for every other stage.
      */
     fun coachLineFor(lvl: Int): String? = when (lvl) {
-        3 -> "New: ❄ Freeze balloons — pop one to freeze time!"
-        4 -> "New: 💣 Bomb balloons — don't tap them!"
-        6 -> "New: 🛡 Shielded balloons — they take 2 pops!"
-        8 -> "New: ✂ Splitter balloons — they split into two!"
+        3 -> "New: Freeze balloons - pop one to freeze time!"
+        4 -> "New: Bomb balloons - don't tap them!"
+        6 -> "New: Shielded balloons - they take 2 pops!"
+        8 -> "New: Splitter balloons - they split into two!"
         else -> null
     }
 
-    /** Pass 9: headline intro line for stage objective variety. */
-    fun objectiveIntroLineFor(recipe: StageRecipe): String? = when (recipe.objectiveType) {
-        StageObjectiveType.COLOUR_FOCUS -> "🎨 Colour Focus: only RED and BLUE pops count!"
-        StageObjectiveType.NO_MISS_BONUS -> "🎯 Steady Hands: finish with ≤2 misses for +30 bonus coins!"
-        StageObjectiveType.BOMB_SURVIVAL -> "💣 Bomb Survival: dodge the bombs, reach the target!"
-        StageObjectiveType.STANDARD -> null
+    /** Pass 32: ObjectiveSentence alignment (no emoji). */
+    fun objectiveIntroLineFor(recipe: StageRecipe): String {
+        val base = when (recipe.objectiveType) {
+            StageObjectiveType.STANDARD ->
+                "Pop ${recipe.targetPops} balloons"
+            StageObjectiveType.COLOUR_FOCUS -> {
+                val nameA = recipe.focusColorNames.getOrNull(0)?.lowercase() ?: "red"
+                val nameB = recipe.focusColorNames.getOrNull(1)?.lowercase() ?: "blue"
+                "Pop ${recipe.targetPops} $nameA and $nameB balloons"
+            }
+            StageObjectiveType.NO_MISS_BONUS ->
+                "Pop ${recipe.targetPops} balloons - finish with 2 or fewer misses for +30 bonus coins"
+            StageObjectiveType.BOMB_SURVIVAL ->
+                "Pop ${recipe.targetPops} balloons - don't touch the bombs"
+        }
+        return if (recipe.level % 10 == 0) "$base Boss stage!" else base
     }
 
     /** Colour Focus matching check */

@@ -310,7 +310,7 @@ fun ClaimMorphismButton(
             color = when {
                 isClaimed -> Color(0xFFB79BDB)
                 enabled -> Color.White
-                else -> Color(0xFFCDB8EC)
+                else -> com.example.balloonpop.ui.theme.CreamTextMuted
             },
             maxLines = 1,
             softWrap = false
@@ -378,7 +378,7 @@ fun MorphismPillTab(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = if (isSelected) FontWeight.Black else FontWeight.Bold,
-                color = if (isSelected) Color.White else Color(0xFFCDB8EC),
+                color = if (isSelected) Color.White else com.example.balloonpop.ui.theme.CreamTextMuted,
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis

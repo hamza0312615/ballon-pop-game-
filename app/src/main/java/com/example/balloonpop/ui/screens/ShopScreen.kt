@@ -10,30 +10,29 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -41,56 +40,66 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.balloonpop.model.*
+import com.example.balloonpop.ui.components.CurrencyArt
+import com.example.balloonpop.ui.components.JewelButton
+import com.example.balloonpop.ui.components.JewelButtonContainer
+import com.example.balloonpop.ui.components.JewelButtonStyle
+import com.example.balloonpop.ui.components.ShopItemArt
+import com.example.balloonpop.ui.components.StageWorldBackdrop
+import com.example.balloonpop.ui.components.TopBar
 import com.example.balloonpop.ui.components.ToyGlyph
 import com.example.balloonpop.ui.components.ToyIcon
+import com.example.balloonpop.ui.components.ToyIconButton
+import com.example.balloonpop.ui.components.ToyPanelCard
+import com.example.balloonpop.ui.components.ToyPanelDialog
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
-import com.example.balloonpop.ui.theme.CosmosIndigo
-import com.example.balloonpop.ui.theme.CosmosNavy
-import com.example.balloonpop.ui.theme.CosmosNavyDeep
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.CreamTextMuted
 import com.example.balloonpop.ui.theme.DesignTokens
 import com.example.balloonpop.ui.theme.DiamondBlue
-import com.example.balloonpop.ui.theme.GoldCoin
 import com.example.balloonpop.ui.theme.NunitoFontFamily
-import com.example.balloonpop.ui.theme.StageMagentaTop
-import com.example.balloonpop.ui.theme.StageMagentaDeep
-import com.example.balloonpop.ui.theme.ToyWoodHighlight
-import com.example.balloonpop.ui.theme.ToyWoodFloor
-import com.example.balloonpop.ui.theme.ToyWoodFloorDark
+import com.example.balloonpop.ui.theme.ToyCyanTop
+import com.example.balloonpop.ui.theme.ToyGoldHighlight
+import com.example.balloonpop.ui.theme.ToyGoldTop
+import com.example.balloonpop.ui.theme.ToyLimeLight
+import com.example.balloonpop.ui.theme.ToyLimeMid
+import com.example.balloonpop.ui.theme.ToyLimeShadow
+import com.example.balloonpop.ui.theme.ToyOrangeBottom
+import com.example.balloonpop.ui.theme.ToyOrangeTop
+import com.example.balloonpop.ui.theme.ToyPinkTop
+import com.example.balloonpop.ui.theme.ToyVioletPanel
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
+import kotlinx.coroutines.delay
 
 enum class ShopTab(val label: String, val icon: ToyGlyph) {
     BOOSTERS("Boosters", ToyGlyph.BOLT),
-    THEMES("Themes", ToyGlyph.PALETTE),
+    SKINS("Balloon Skins", ToyGlyph.BALLOON),
     HAMMERS("Hammers", ToyGlyph.HAMMER),
+    SKILLS("Skills", ToyGlyph.STAR),
+    THEMES("Themes", ToyGlyph.PALETTE),
     FRAMES("Frames", ToyGlyph.FRAME),
     BLADES("Blades", ToyGlyph.SWORD),
     FLAMES("Flames", ToyGlyph.FLAME),
-    SKINS("Skins", ToyGlyph.BALLOON),
-    DIAMONDS("Gems", ToyGlyph.GEM)
+    DIAMONDS("Packs", ToyGlyph.GEM)
 }
 
-// Pass 4 uniform shop grid: EVERY purchasable card (boosters, cosmetics and
-// gem packs) uses these exact sizes, so a grid row can never mix card heights,
-// art sizes or button heights, and no text can push a card taller.
-// Pass 18: the subtitle slot grows from 2 lines to 4 (26.dp -> 52.dp) and the
-// card grows by the same 26.dp — descriptions were being cut mid-word with
-// no way to read the rest.
-private val ShopCardHeight = 286.dp
-private val ShopCardArtHeight = 72.dp
+private val ShopCardHeight = 290.dp
+private val ShopCardArtHeight = 76.dp
 private val ShopCardTitleHeight = 36.dp
-private val ShopCardSubtitleHeight = 52.dp
-private val ShopCardPricePillHeight = 22.dp
-private val ShopBuyButtonHeight = 48.dp
+private val ShopCardSubtitleHeight = 50.dp
+private val ShopCardPricePillHeight = 24.dp
+private val ShopBuyButtonHeight = 46.dp
 
 /**
- * Vault & Shop Screen.
- * - Top Currency HUD: 3D Gold Coin Capsule & 3D Blue Diamond Gem Capsule
- * - Green Watch Ad Banner: "▶ WATCH AD FOR FREE REWARDS 🪙 +250 coins"
- * - Title: "VAULT & SHOP" with subtle cosmic background
- * - Category Tiles in a uniform 3-column grid with glowing golden selected state
- * - 2-column uniform Item Card Grid: fixed-height art, 2-line ellipsised name,
- *   one price pill and exactly one 48.dp action button per card.
- * - Boosters tab: the 5 [InGameBooster]s are buyable with coins via
- *   [BoosterPrices.COIN_PRICE] and the existing buyBooster ViewModel path.
+ * Pass 32 Step 8: Toybox Shop Screen.
+ * - StageWorldBackdrop + standard TopBar + back ToyIconButton
+ * - Default tab: Boosters; tab order: Boosters, Balloon Skins, Hammers, Skills,
+ *   Themes, Frames, Blades, Flames, Packs
+ * - GOLD jewel Watch Ad banner with CurrencyArt + daily cap readout when 5/5
+ * - Toy Panel uniform cards; Balloon Skins render actual Canvas balloons;
+ *   BUY = GOLD, EQUIP = PLUM, EQUIPPED = lime check pill (disabled);
+ *   booster owned badge "x{n}"; Gem Packs section has gold rim.
  */
 @Composable
 fun ShopScreen(
@@ -119,20 +128,25 @@ fun ShopScreen(
     onClaimDiamondPack: (DiamondStorePack) -> Unit,
     onWatchAdForCoins: () -> Unit = {},
     bannerMessage: String?,
-    // Pass 18: lets the shop auto-dismiss the banner (see LaunchedEffect
-    // below) so banner behaviour is identical on every tab.
     onClearBanner: () -> Unit = {},
     onClose: () -> Unit,
+    // Pass 32 Step 8 optional wiring for embedded Skills tab + Watch Ad daily counter + TopBar
+    equippedSkillId: String = "skill_hammer_slide",
+    unlockedSkills: Set<String> = setOf("skill_hammer_slide"),
+    skillLevels: Map<String, Int> = emptyMap(),
+    onEquipSkill: (String) -> Unit = {},
+    onUnlockSkill: (PlayerSkill) -> Unit = {},
+    onUpgradeSkill: (PlayerSkill) -> Unit = {},
+    shopAdCoinsUsedToday: Int = 0,
+    lives: Int = 3,
+    winStreak: Int = 0,
+    onOpenSettings: () -> Unit = {},
+    initialTab: ShopTab = ShopTab.BOOSTERS,
     modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember { mutableStateOf(ShopTab.THEMES) }
+    var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
     var selectedIapPack by remember { mutableStateOf<DiamondStorePack?>(null) }
 
-    // Pass 18: the banner is the single global bannerMessage rendered in one
-    // fixed slot for all tabs — it could never actually differ per tab in
-    // code; the apparent inconsistency was lifetime (a gameplay message
-    // persisted into the shop until navigation cleared it). Auto-clearing
-    // after a few seconds makes presence consistent everywhere.
     LaunchedEffect(bannerMessage) {
         if (bannerMessage != null) {
             delay(3500L)
@@ -140,305 +154,94 @@ fun ShopScreen(
         }
     }
 
-    // Pass 10: Theatrical violet stage wall with warm spotlight & wooden shelves
-    val cosmicBg = Brush.verticalGradient(
-        listOf(
-            StageMagentaTop,
-            StageMagentaDeep,
-            Color(0xFF260A3D)
-        )
-    )
-
-    Box(
+    StageWorldBackdrop(
         modifier = modifier
             .fillMaxSize()
-            .background(cosmicBg)
             .testTag("shop_screen")
     ) {
-        // Wooden shelves against violet wall under a warm spotlight
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-
-            // 1. Warm spotlight cone glowing down from top center
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color(0x44FFD166), Color(0x18FFD166), Color.Transparent),
-                    center = Offset(w * 0.5f, 0f),
-                    radius = h * 0.55f
-                ),
-                topLeft = Offset(w * 0.05f, -h * 0.05f),
-                size = androidx.compose.ui.geometry.Size(w * 0.9f, h * 0.6f)
-            )
-
-            // 2. Wooden shelves running horizontally behind shop items (#C07F3A with dark wood edge #7A4A16)
-            val shelfRatios = listOf(0.42f, 0.68f, 0.94f)
-            shelfRatios.forEach { ratio ->
-                val sy = h * ratio
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(ToyWoodHighlight, ToyWoodFloor, ToyWoodFloorDark),
-                        startY = sy,
-                        endY = sy + 14.dp.toPx()
-                    ),
-                    topLeft = Offset(0f, sy),
-                    size = androidx.compose.ui.geometry.Size(w, 14.dp.toPx())
-                )
-                drawLine(
-                    color = Color.White.copy(alpha = 0.35f),
-                    start = Offset(0f, sy),
-                    end = Offset(w, sy),
-                    strokeWidth = 2f
-                )
-                drawLine(
-                    color = ToyWoodFloorDark,
-                    start = Offset(0f, sy + 14.dp.toPx()),
-                    end = Offset(w, sy + 14.dp.toPx()),
-                    strokeWidth = 3f
-                )
-            }
-
-            // Sparkle dust
-            val sparkles = listOf(
-                Offset(w * 0.12f, h * 0.15f) to 2.5f,
-                Offset(w * 0.88f, h * 0.12f) to 3f,
-                Offset(w * 0.20f, h * 0.35f) to 2f,
-                Offset(w * 0.92f, h * 0.38f) to 2.5f,
-                Offset(w * 0.10f, h * 0.65f) to 2.5f,
-                Offset(w * 0.85f, h * 0.85f) to 3f
-            )
-            for ((pos, r) in sparkles) {
-                drawCircle(Color(0xFFFFD700).copy(alpha = 0.5f), radius = r, center = pos)
-            }
-        }
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = DesignTokens.ScreenPadding, vertical = DesignTokens.Space16),
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12)
+                .padding(horizontal = DesignTokens.ScreenPadding, vertical = DesignTokens.Space12),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            // 1. Top Bar: Currency Capsules & Close Button
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    // Coins Capsule
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xE615132B))
-                            .border(
-                                width = 1.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(Color(0xFFF59E0B), Color(0xFF78350F))
-                                ),
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = ToyGlyph.COIN, size = 17.dp, tint = Color(0xFFFFC531))
-                            Text(
-                                text = String.format("%,d", coins),
-                                fontFamily = Baloo2FontFamily,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFEF3C7),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-
-                    // Gems Capsule
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xE615132B))
-                            .border(
-                                width = 1.dp,
-                                brush = Brush.verticalGradient(
-                                    listOf(Color(0xFFA6F750), Color(0xFF0369A1))
-                                ),
-                                shape = RoundedCornerShape(18.dp)
-                            )
-                            .padding(horizontal = 14.dp, vertical = 7.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = ToyGlyph.GEM, size = 17.dp, tint = Color(0xFF7DD3FC))
-                            Text(
-                                text = String.format("%,d", gems),
-                                fontFamily = Baloo2FontFamily,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFE0F2FE),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-
-                // Close Button
-                Box(
-                    modifier = Modifier
-                        .size(DesignTokens.IconButtonSize)
-                        .clip(CircleShape)
-                        .background(Color(0x33FFFFFF))
-                        .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                        .clickable { onClose() }
-                        .testTag("shop_close_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
+            // 1. Standard TopBar + Back ToyIconButton
+            TopBar(
+                coins = coins,
+                gems = gems,
+                lives = lives,
+                maxLives = 3,
+                showLives = false,
+                winStreak = winStreak,
+                onOpenShop = {},
+                onOpenSettings = onOpenSettings,
+                leadingContent = {
+                    ToyIconButton(
+                        glyph = ToyGlyph.BACK,
+                        contentDescription = "Back",
+                        style = JewelButtonStyle.PLUM,
+                        size = 44.dp,
+                        iconSize = 20.dp,
+                        testTag = "shop_close_button",
+                        onClick = onClose
                     )
                 }
-            }
-
-            // 2. Watch Ad Reward Banner
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .shadow(8.dp, RoundedCornerShape(22.dp), spotColor = Color(0xFF10B981))
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(Color(0xFF064E3B), Color(0xFF059669), Color(0xFF10B981))
-                        )
-                    )
-                    .border(1.5.dp, Color(0xFF7EE82E), RoundedCornerShape(22.dp))
-                    .clickable { onWatchAdForCoins() }
-                    .testTag("shop_watch_ad_banner"),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = DesignTokens.Space12)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.PlayArrow,
-                        contentDescription = "Play",
-                        tint = Color.White,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = "WATCH AD FOR FREE REWARDS",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
-                        letterSpacing = 0.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "🪙 +250 coins",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFEF3C7),
-                        maxLines = 1
-                    )
-                }
-            }
-
-            // 3. Screen Title: VAULT & SHOP
-            Text(
-                text = "VAULT & SHOP",
-                fontFamily = Baloo2FontFamily,
-                fontSize = 28.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                letterSpacing = 1.sp,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth()
             )
 
-            // 4. Category Grid — Pass 20: 2 rows of 4 tiles (was 3 rows
-            // of 3 with an empty 9th slot that read as a missing tile).
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShopCategoryTile(
-                        tab = ShopTab.BOOSTERS,
-                        isSelected = selectedTab == ShopTab.BOOSTERS,
-                        onClick = { selectedTab = ShopTab.BOOSTERS },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.THEMES,
-                        isSelected = selectedTab == ShopTab.THEMES,
-                        onClick = { selectedTab = ShopTab.THEMES },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.HAMMERS,
-                        isSelected = selectedTab == ShopTab.HAMMERS,
-                        onClick = { selectedTab = ShopTab.HAMMERS },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.FRAMES,
-                        isSelected = selectedTab == ShopTab.FRAMES,
-                        onClick = { selectedTab = ShopTab.FRAMES },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ShopCategoryTile(
-                        tab = ShopTab.BLADES,
-                        isSelected = selectedTab == ShopTab.BLADES,
-                        onClick = { selectedTab = ShopTab.BLADES },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.FLAMES,
-                        isSelected = selectedTab == ShopTab.FLAMES,
-                        onClick = { selectedTab = ShopTab.FLAMES },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.SKINS,
-                        isSelected = selectedTab == ShopTab.SKINS,
-                        onClick = { selectedTab = ShopTab.SKINS },
-                        modifier = Modifier.weight(1f)
-                    )
-                    ShopCategoryTile(
-                        tab = ShopTab.DIAMONDS,
-                        isSelected = selectedTab == ShopTab.DIAMONDS,
-                        onClick = { selectedTab = ShopTab.DIAMONDS },
-                        modifier = Modifier.weight(1f)
+            // 2. GOLD Jewel Watch Ad Banner
+            val adCapReached = shopAdCoinsUsedToday >= 5
+            JewelButtonContainer(
+                onClick = onWatchAdForCoins,
+                style = JewelButtonStyle.GOLD,
+                enabled = !adCapReached,
+                minHeight = 48.dp,
+                shape = DesignTokens.ShapePill,
+                testTag = "shop_watch_ad_banner",
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                ToyIcon(glyph = ToyGlyph.PLAY, size = 16.dp, tint = Color.White)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = "Watch ad - +250 coins",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                CurrencyArt(type = "coin", modifier = Modifier.size(18.dp))
+                if (adCapReached) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "(5/5 today)",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF4A1900)
                     )
                 }
             }
 
-            // Notification Banner
+            // 3. Horizontal Toy Panel Category Pill Strip (9 tabs in Pass 32 order)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                ShopTab.entries.forEach { tab ->
+                    ShopCategoryPill(
+                        tab = tab,
+                        isSelected = selectedTab == tab,
+                        onClick = { selectedTab = tab }
+                    )
+                }
+            }
+
+            // 4. Notification Banner
             AnimatedVisibility(
                 visible = bannerMessage != null,
                 enter = fadeIn(),
@@ -447,10 +250,10 @@ fun ShopScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF2A1450))
-                        .border(1.dp, Color(0xFFA6F750), RoundedCornerShape(12.dp))
-                        .padding(vertical = 6.dp, horizontal = 12.dp),
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(ToyVioletPanelDark)
+                        .border(1.5.dp, ToyLimeLight, RoundedCornerShape(14.dp))
+                        .padding(vertical = 7.dp, horizontal = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -458,7 +261,7 @@ fun ShopScreen(
                         fontFamily = NunitoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFD8F7B0),
+                        color = ToyLimeLight,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center
@@ -466,240 +269,325 @@ fun ShopScreen(
                 }
             }
 
-            // 5. Items Grid (2 uniform columns for every tab)
+            // 5. Active Tab Content
             Box(modifier = Modifier.weight(1f)) {
-                key(selectedTab) {
-                    when (selectedTab) {
-                        ShopTab.BOOSTERS -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(InGameBooster.entries, key = { it.id }) { booster ->
-                                    BoosterItemCard(
-                                        booster = booster,
-                                        ownedCount = boosterCounts[booster.id] ?: 0,
-                                        onBuy = { onBuyBooster(booster.id, false) }
-                                    )
-                                }
+                when (selectedTab) {
+                    ShopTab.BOOSTERS -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(InGameBooster.entries, key = { it.id }) { booster ->
+                                val owned = boosterCounts[booster.id] ?: 0
+                                BoosterToyCard(
+                                    booster = booster,
+                                    ownedCount = owned,
+                                    onBuy = { onBuyBooster(booster.id, false) }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.THEMES -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_THEMES, key = { it.id }) { theme ->
-                                    val isUnlocked = unlockedThemes.contains(theme.id)
-                                    val isEquipped = equippedThemeId == theme.id
-
-                                    CosmeticItemCard(
-                                        title = theme.name,
-                                        description = "Theme visual atmosphere",
-                                        icon = ToyGlyph.PALETTE,
-                                        iconBgColor = theme.gradientColors.lastOrNull() ?: Color(0xFF0F172A),
-                                        artType = "theme ${theme.id}",
-                                        artBorderBrush = Brush.verticalGradient(
-                                            listOf(
-                                                theme.gradientColors.firstOrNull() ?: Color(0xFF7E38B3),
-                                                theme.gradientColors.lastOrNull() ?: Color(0xFF7E38B3)
-                                            )
-                                        ),
-                                        previewBrush = Brush.verticalGradient(theme.gradientColors),
-                                        priceCoins = if (theme.currency == CurrencyType.COINS) theme.cost else 0,
-                                        priceGems = if (theme.currency == CurrencyType.GEMS) theme.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        onAction = { onBuyTheme(theme) }
-                                    )
-                                }
+                    ShopTab.SKINS -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_BALLOON_SKINS, key = { it.id }) { skin ->
+                                val isUnlocked = unlockedBalloonSkins.contains(skin.id)
+                                val isEquipped = equippedBalloonSkinId == skin.id
+                                ToyShopCard(
+                                    title = skin.name,
+                                    subtitle = skin.description,
+                                    priceCoins = if (skin.currency == CurrencyType.COINS) skin.cost else 0,
+                                    priceGems = if (skin.currency == CurrencyType.GEMS) skin.cost else 0,
+                                    isUnlocked = isUnlocked,
+                                    isEquipped = isEquipped,
+                                    onAction = { onBuyBalloonSkin(skin) },
+                                    artSlot = {
+                                        BalloonSkinCanvasPreview(
+                                            skin = skin,
+                                            modifier = Modifier.size(64.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.HAMMERS -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_HAMMERS, key = { it.id }) { hammer ->
-                                    val isUnlocked = unlockedHammers.contains(hammer.id)
-                                    val isEquipped = equippedHammerId == hammer.id
-
-                                    CosmeticItemCard(
-                                        title = hammer.name,
-                                        description = hammer.description,
-                                        icon = ToyGlyph.HAMMER,
-                                        iconBgColor = hammer.headColor,
-                                        artType = "hammer ${hammer.id}",
-                                        artBorderBrush = Brush.verticalGradient(
-                                            listOf(hammer.headColor, hammer.handleColor)
-                                        ),
-                                        priceCoins = if (hammer.currency == CurrencyType.COINS) hammer.cost else 0,
-                                        priceGems = if (hammer.currency == CurrencyType.GEMS) hammer.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        onAction = { onBuyHammer(hammer) }
-                                    )
-                                }
+                    ShopTab.HAMMERS -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_HAMMERS, key = { it.id }) { hammer ->
+                                ToyShopCard(
+                                    title = hammer.name,
+                                    subtitle = hammer.description,
+                                    priceCoins = if (hammer.currency == CurrencyType.COINS) hammer.cost else 0,
+                                    priceGems = if (hammer.currency == CurrencyType.GEMS) hammer.cost else 0,
+                                    isUnlocked = unlockedHammers.contains(hammer.id),
+                                    isEquipped = equippedHammerId == hammer.id,
+                                    onAction = { onBuyHammer(hammer) },
+                                    artSlot = {
+                                        ShopItemArt(
+                                            type = "hammer ${hammer.id}",
+                                            title = hammer.name,
+                                            primaryColor = hammer.headColor,
+                                            modifier = Modifier.size(52.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.FRAMES -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_FRAMES, key = { it.id }) { frame ->
-                                    val isUnlocked = unlockedFrames.contains(frame.id)
-                                    val isEquipped = equippedFrameId == frame.id
+                    ShopTab.SKILLS -> {
+                        SkillsListContent(
+                            coins = coins,
+                            gems = gems,
+                            equippedSkillId = equippedSkillId,
+                            unlockedSkills = unlockedSkills,
+                            skillLevels = skillLevels,
+                            onEquipSkill = onEquipSkill,
+                            onUnlockSkill = onUnlockSkill,
+                            onUpgradeSkill = onUpgradeSkill,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
 
-                                    CosmeticItemCard(
-                                        title = frame.name,
-                                        description = frame.description,
-                                        icon = ToyGlyph.FRAME,
-                                        iconBgColor = frame.glowColor,
-                                        artType = "frame ${frame.id}",
-                                        artBorderBrush = Brush.verticalGradient(frame.borderColors),
-                                        priceCoins = if (frame.currency == CurrencyType.COINS) frame.cost else 0,
-                                        priceGems = if (frame.currency == CurrencyType.GEMS) frame.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        onAction = { onBuyFrame(frame) }
-                                    )
-                                }
+                    ShopTab.THEMES -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_THEMES, key = { it.id }) { theme ->
+                                ToyShopCard(
+                                    title = theme.name,
+                                    subtitle = "Stage backdrop atmosphere theme",
+                                    priceCoins = if (theme.currency == CurrencyType.COINS) theme.cost else 0,
+                                    priceGems = if (theme.currency == CurrencyType.GEMS) theme.cost else 0,
+                                    isUnlocked = unlockedThemes.contains(theme.id),
+                                    isEquipped = equippedThemeId == theme.id,
+                                    previewBrush = Brush.verticalGradient(theme.gradientColors),
+                                    onAction = { onBuyTheme(theme) },
+                                    artSlot = {
+                                        ShopItemArt(
+                                            type = "theme ${theme.id}",
+                                            title = theme.name,
+                                            primaryColor = theme.gradientColors.first(),
+                                            modifier = Modifier.size(50.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.BLADES -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_BLADES, key = { it.id }) { blade ->
-                                    val isUnlocked = unlockedBlades.contains(blade.id)
-                                    val isEquipped = equippedBladeId == blade.id
-
-                                    CosmeticItemCard(
-                                        title = blade.name,
-                                        description = blade.description,
-                                        icon = ToyGlyph.SWORD,
-                                        iconBgColor = blade.trailColor,
-                                        artType = "blade ${blade.id}",
-                                        artBorderBrush = Brush.verticalGradient(
-                                            listOf(blade.trailColor, blade.secondaryColor)
-                                        ),
-                                        priceCoins = if (blade.currency == CurrencyType.COINS) blade.cost else 0,
-                                        priceGems = if (blade.currency == CurrencyType.GEMS) blade.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        onAction = { onBuyBlade(blade) }
-                                    )
-                                }
+                    ShopTab.FRAMES -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_FRAMES, key = { it.id }) { frame ->
+                                ToyShopCard(
+                                    title = frame.name,
+                                    subtitle = frame.description,
+                                    priceCoins = if (frame.currency == CurrencyType.COINS) frame.cost else 0,
+                                    priceGems = if (frame.currency == CurrencyType.GEMS) frame.cost else 0,
+                                    isUnlocked = unlockedFrames.contains(frame.id),
+                                    isEquipped = equippedFrameId == frame.id,
+                                    onAction = { onBuyFrame(frame) },
+                                    artSlot = {
+                                        ShopItemArt(
+                                            type = "frame ${frame.id}",
+                                            title = frame.name,
+                                            primaryColor = frame.glowColor,
+                                            modifier = Modifier.size(50.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.FLAMES -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_FLAMES, key = { it.id }) { flame ->
-                                    val isUnlocked = unlockedFlames.contains(flame.id)
-                                    val isEquipped = equippedFlameId == flame.id
-
-                                    CosmeticItemCard(
-                                        title = flame.name,
-                                        description = flame.description,
-                                        icon = ToyGlyph.FLAME,
-                                        iconBgColor = flame.primaryColor,
-                                        artType = "flame ${flame.id}",
-                                        artBorderBrush = Brush.verticalGradient(
-                                            listOf(flame.glowColor, flame.primaryColor)
-                                        ),
-                                        priceCoins = if (flame.currency == CurrencyType.COINS) flame.cost else 0,
-                                        priceGems = if (flame.currency == CurrencyType.GEMS) flame.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        onAction = { onBuyFlame(flame) }
-                                    )
-                                }
+                    ShopTab.BLADES -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_BLADES, key = { it.id }) { blade ->
+                                ToyShopCard(
+                                    title = blade.name,
+                                    subtitle = blade.description,
+                                    priceCoins = if (blade.currency == CurrencyType.COINS) blade.cost else 0,
+                                    priceGems = if (blade.currency == CurrencyType.GEMS) blade.cost else 0,
+                                    isUnlocked = unlockedBlades.contains(blade.id),
+                                    isEquipped = equippedBladeId == blade.id,
+                                    onAction = { onBuyBlade(blade) },
+                                    artSlot = {
+                                        ShopItemArt(
+                                            type = "blade ${blade.id}",
+                                            title = blade.name,
+                                            primaryColor = blade.trailColor,
+                                            modifier = Modifier.size(50.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.SKINS -> {
-                            // Pass 5: balloon skins — the card art preview is
-                            // the skin's own palette gradient; owned/equipped
-                            // states and price pills reuse the uniform card.
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.SHOP_BALLOON_SKINS, key = { it.id }) { skin ->
-                                    val isUnlocked = unlockedBalloonSkins.contains(skin.id)
-                                    val isEquipped = equippedBalloonSkinId == skin.id
-
-                                    CosmeticItemCard(
-                                        title = skin.name,
-                                        description = skin.description,
-                                        icon = ToyGlyph.BALLOON,
-                                        iconBgColor = skin.palette.first(),
-                                        artType = "balloon ${skin.id}",
-                                        artBorderBrush = Brush.horizontalGradient(skin.palette),
-                                        priceCoins = if (skin.currency == CurrencyType.COINS) skin.cost else 0,
-                                        priceGems = if (skin.currency == CurrencyType.GEMS) skin.cost else 0,
-                                        isUnlocked = isUnlocked,
-                                        isEquipped = isEquipped,
-                                        previewBrush = Brush.horizontalGradient(skin.palette),
-                                        onAction = { onBuyBalloonSkin(skin) }
-                                    )
-                                }
+                    ShopTab.FLAMES -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(GameConstants.SHOP_FLAMES, key = { it.id }) { flame ->
+                                ToyShopCard(
+                                    title = flame.name,
+                                    subtitle = flame.description,
+                                    priceCoins = if (flame.currency == CurrencyType.COINS) flame.cost else 0,
+                                    priceGems = if (flame.currency == CurrencyType.GEMS) flame.cost else 0,
+                                    isUnlocked = unlockedFlames.contains(flame.id),
+                                    isEquipped = equippedFlameId == flame.id,
+                                    onAction = { onBuyFlame(flame) },
+                                    artSlot = {
+                                        ShopItemArt(
+                                            type = "flame ${flame.id}",
+                                            title = flame.name,
+                                            primaryColor = flame.primaryColor,
+                                            modifier = Modifier.size(50.dp)
+                                        )
+                                    }
+                                )
                             }
                         }
+                    }
 
-                        ShopTab.DIAMONDS -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Fixed(2),
-                                horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
-                                contentPadding = PaddingValues(bottom = DesignTokens.Space16),
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                items(GameConstants.DIAMOND_STORE_PACKS, key = { it.id }) { pack ->
-                                    DiamondStoreCard(
-                                        pack = pack,
-                                        onClaim = {
-                                            if (pack.isAdReward || pack.id == "coin_convert_pack") {
-                                                onClaimDiamondPack(pack)
-                                            } else {
-                                                selectedIapPack = pack
-                                            }
+                    ShopTab.DIAMONDS -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(2),
+                            horizontalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space12),
+                            contentPadding = PaddingValues(bottom = DesignTokens.Space16),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            item(span = { GridItemSpan(2) }, key = "gem_packs_header") {
+                                ToyPanelCard(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    borderColor = ToyGoldTop,
+                                    cornerRadius = 16.dp,
+                                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        CurrencyArt(type = "gem", modifier = Modifier.size(20.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(
+                                            text = "GEM PACKS",
+                                            fontFamily = Baloo2FontFamily,
+                                            fontSize = 17.sp,
+                                            fontWeight = FontWeight.Black,
+                                            color = ToyGoldHighlight,
+                                            letterSpacing = 1.sp
+                                        )
+                                    }
+                                }
+                            }
+                            items(GameConstants.DIAMOND_STORE_PACKS, key = { it.id }) { pack ->
+                                DiamondToyStoreCard(
+                                    pack = pack,
+                                    onClaim = {
+                                        if (pack.isAdReward || pack.id == "coin_convert_pack") {
+                                            onClaimDiamondPack(pack)
+                                        } else {
+                                            selectedIapPack = pack
                                         }
-                                    )
-                                }
+                                    }
+                                )
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        // Toy Panel confirmation dialog for paid Gem Packs
+        selectedIapPack?.let { pack ->
+            ToyPanelDialog(
+                title = pack.title.uppercase(),
+                onDismiss = { selectedIapPack = null },
+                usePlatformDialog = false,
+                heroSlot = {
+                    JewelButton(
+                        text = "CLAIM ${pack.priceTag}",
+                        style = JewelButtonStyle.GOLD,
+                        minHeight = 50.dp,
+                        onClick = {
+                            val chosen = pack
+                            selectedIapPack = null
+                            onClaimDiamondPack(chosen)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                secondaryRowSlot = {
+                    JewelButton(
+                        text = "CLOSE",
+                        style = JewelButtonStyle.PLUM,
+                        minHeight = 44.dp,
+                        onClick = { selectedIapPack = null },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CurrencyArt(type = "gem", modifier = Modifier.size(44.dp))
+                    Text(
+                        text = "+${pack.diamondsAmount} Gems",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Black,
+                        color = ToyCyanTop
+                    )
+                    if (pack.bonusTag != null) {
+                        Text(
+                            text = pack.bonusTag,
+                            fontFamily = NunitoFontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ToyGoldHighlight,
+                            textAlign = TextAlign.Center
+                        )
                     }
                 }
             }
@@ -707,190 +595,230 @@ fun ShopScreen(
     }
 }
 
-/**
- * Uniform Category Tile with glowing gold highlight when selected.
- * Every tile is the same height and clips its label, so the tab grid can
- * never change size when a tab is added or selected.
- */
 @Composable
-private fun ShopCategoryTile(
+private fun ShopCategoryPill(
     tab: ShopTab,
     isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
     val isPressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.94f else 1.0f,
+        targetValue = if (isPressed) 0.94f else 1f,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "tile_press"
+        label = "shop_tab_scale"
     )
 
-    val tileBg = if (isSelected) {
-        Brush.verticalGradient(
-            listOf(Color(0xFF5B4310), Color(0xFF382905), Color(0xFF1E1502))
-        )
-    } else {
-        Brush.verticalGradient(
-            listOf(Color(0xFF16152B), Color(0xFF0F0E20))
-        )
-    }
-
-    val tileBorder = if (isSelected) {
-        Brush.linearGradient(
-            listOf(Color(0xFFFFE082), Color(0xFFFFD54F), Color(0xFFB45309))
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(Color(0x33FFFFFF), Color(0x11FFFFFF))
-        )
-    }
-
-    Box(
-        modifier = modifier
+    Row(
+        modifier = Modifier
             .scale(scale)
-            .height(68.dp)
-            .shadow(
-                elevation = if (isSelected) 10.dp else 3.dp,
-                shape = DesignTokens.ShapeMedium,
-                spotColor = if (isSelected) Color(0xFFFFD700) else Color.Transparent
+            .height(42.dp)
+            .clip(DesignTokens.ShapePill)
+            .background(
+                if (isSelected) {
+                    Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom))
+                } else {
+                    Brush.verticalGradient(listOf(ToyVioletPanel, ToyVioletPanelDark))
+                }
             )
-            .clip(DesignTokens.ShapeMedium)
-            .background(tileBg)
             .border(
-                width = if (isSelected) 2.dp else 1.dp,
-                brush = tileBorder,
-                shape = DesignTokens.ShapeMedium
+                width = if (isSelected) 2.dp else 1.5.dp,
+                color = if (isSelected) ToyGoldHighlight else ToyVioletPanelLight,
+                shape = DesignTokens.ShapePill
             )
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onClick
             )
+            .padding(horizontal = 14.dp)
             .testTag("shop_tab_${tab.name.lowercase()}"),
-        contentAlignment = Alignment.Center
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        ToyIcon(
+            glyph = tab.icon,
+            size = 16.dp,
+            tint = if (isSelected) Color.White else ToyGoldHighlight
+        )
+        Text(
+            text = tab.label,
+            fontFamily = Baloo2FontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = if (isSelected) Color.White else CreamText,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun BoosterToyCard(
+    booster: InGameBooster,
+    ownedCount: Int,
+    onBuy: () -> Unit
+) {
+    val accent = when (booster) {
+        InGameBooster.THUNDER_STRIKE -> ToyCyanTop
+        InGameBooster.COLOR_BOMB -> ToyPinkTop
+        InGameBooster.HAMMER_SMASH -> ToyGoldTop
+        InGameBooster.FREEZE_BLIZZARD -> ToyCyanTop
+        InGameBooster.TORNADO_VORTEX -> ToyLimeMid
+    }
+
+    ToyPanelCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ShopCardHeight),
+        borderColor = ToyVioletPanelLight,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp)
     ) {
         Column(
+            modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = DesignTokens.Space8)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            ToyIcon(glyph = tab.icon, size = 23.dp, tint = if (isSelected) Color(0xFFFEF08A) else Color(0xFFF5EEFF))
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = tab.label,
-                fontFamily = Baloo2FontFamily,
-                fontSize = 12.sp,
-                fontWeight = if (isSelected) FontWeight.ExtraBold else FontWeight.Bold,
-                color = if (isSelected) Color(0xFFFEF08A) else Color(0xFFF5EEFF),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+            // Art well + owned badge "x{n}"
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardArtHeight)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ToyVioletPanelDark)
+                    .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                ShopItemArt(
+                    type = booster.id,
+                    title = booster.displayName,
+                    primaryColor = accent,
+                    modifier = Modifier.size(50.dp)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(6.dp)
+                        .clip(DesignTokens.ShapePill)
+                        .background(ToyVioletPanel)
+                        .border(1.dp, ToyGoldHighlight, DesignTokens.ShapePill)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "x$ownedCount",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        color = ToyGoldHighlight
+                    )
+                }
+            }
+
+            // Title
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardTitleHeight),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = booster.displayName,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    color = CreamText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 17.sp
+                )
+            }
+
+            // Subtitle
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardSubtitleHeight),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Text(
+                    text = booster.description,
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CreamTextMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.sp
+                )
+            }
+
+            // Price Pill with CurrencyArt
+            ShopCurrencyPricePill(
+                amountText = "${BoosterPrices.COIN_PRICE}",
+                currencyType = "coin"
+            )
+
+            // BUY button (GOLD)
+            JewelButton(
+                text = "BUY",
+                style = JewelButtonStyle.GOLD,
+                minHeight = ShopBuyButtonHeight,
+                testTag = "shop_buy_${booster.id}",
+                onClick = onBuy,
+                modifier = Modifier.fillMaxWidth()
             )
         }
     }
 }
 
-/**
- * The ONE purchasable card used by every shop section (Pass 4 uniform grid).
- * Fixed total height with fixed-height slots — art / title / subtitle /
- * price pill / action button — so every card in every tab is the same size,
- * every button lines up, and long text ellipsises instead of overflowing.
- */
 @Composable
-private fun UniformShopCard(
+private fun ToyShopCard(
     title: String,
     subtitle: String,
-    artType: String,
-    artColor: Color,
-    priceText: String,
-    priceIsGem: Boolean,
-    buttonText: String,
-    buttonGradient: Brush,
-    onButtonClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    priceCoins: Int,
+    priceGems: Int,
+    isUnlocked: Boolean,
+    isEquipped: Boolean,
+    onAction: () -> Unit,
     previewBrush: Brush? = null,
-    badgeText: String? = null,
-    borderBrush: Brush = Brush.verticalGradient(
-        listOf(Color.White.copy(alpha = 0.45f), Color(0xFF7E38B3))
-    ),
-    buttonEnabled: Boolean = true,
-    buttonTestTag: String? = null
+    artSlot: @Composable BoxScope.() -> Unit
 ) {
-    Box(
-        modifier = modifier
+    val usesGems = priceGems > 0
+
+    ToyPanelCard(
+        modifier = Modifier
             .fillMaxWidth()
-            .height(ShopCardHeight)
-            .shadow(6.dp, RoundedCornerShape(16.dp))
-            .clip(RoundedCornerShape(16.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF55277D), Color(0xFF381454))
-                )
-            )
-            .border(
-                // Pass 20: the per-item borderBrush callers pass is now
-                // actually used — frames/themes/boosters each carry their
-                // own rim colours instead of one shared violet rim.
-                width = 2.dp,
-                brush = borderBrush,
-                shape = RoundedCornerShape(16.dp)
-            )
-            .padding(DesignTokens.Space12)
+            .height(ShopCardHeight),
+        borderColor = if (isEquipped) ToyLimeMid else ToyVioletPanelLight,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(DesignTokens.Space8)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Fixed-height art area, with an optional badge (owned count /
-            // equipped / pack bonus) pinned to its top-end corner.
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(ShopCardArtHeight)
-                    .clip(RoundedCornerShape(12.dp))
+                    .clip(RoundedCornerShape(14.dp))
                     .background(
-                        previewBrush ?: Brush.radialGradient(
-                            listOf(artColor.copy(alpha = 0.35f), Color(0x331E0A2B))
+                        previewBrush ?: Brush.verticalGradient(
+                            listOf(ToyVioletPanelDark, Color(0xFF280C40))
                         )
                     )
-                    .border(1.5.dp, Color.White.copy(alpha = 0.2f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                com.example.balloonpop.ui.components.ShopItemArt(
-                    type = artType,
-                    title = title,
-                    primaryColor = artColor,
-                    modifier = Modifier.size(48.dp)
-                )
-                if (badgeText != null) {
-                    // Pass 20: badge inset 6.dp inside the art's corner —
-                    // it sat flush over the artwork's edge before.
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                            .clip(DesignTokens.ShapePill)
-                            .background(Color(0xEE1E0A2B))
-                            .border(1.dp, Color(0xFFE2D4F0), DesignTokens.ShapePill)
-                            .padding(horizontal = DesignTokens.Space8, vertical = 2.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = badgeText,
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
+                    .border(
+                        width = 1.dp,
+                        color = if (isEquipped) ToyLimeLight else ToyVioletPanelLight.copy(alpha = 0.6f),
+                        shape = RoundedCornerShape(14.dp)
+                    ),
+                contentAlignment = Alignment.Center,
+                content = artSlot
+            )
 
-            // Item name: fixed 2-line slot, poster caps styling
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -902,15 +830,14 @@ private fun UniformShopCard(
                     fontFamily = Baloo2FontFamily,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Black,
-                    color = Color.White,
+                    color = CreamText,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
-                    lineHeight = 18.sp
+                    lineHeight = 17.sp
                 )
             }
 
-            // Description / amount: fixed 4-line slot (Pass 18), soft lilac text
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -922,7 +849,7 @@ private fun UniformShopCard(
                     fontFamily = NunitoFontFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFE2D4F0),
+                    color = CreamTextMuted,
                     textAlign = TextAlign.Center,
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
@@ -930,249 +857,355 @@ private fun UniformShopCard(
                 )
             }
 
-            // Exactly one price pill, in Toy Orange with white border
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(ShopCardPricePillHeight),
-                contentAlignment = Alignment.Center
-            ) {
-                ShopPricePill(text = priceText, isGem = priceIsGem)
+            if (isUnlocked) {
+                Box(
+                    modifier = Modifier
+                        .height(ShopCardPricePillHeight)
+                        .clip(DesignTokens.ShapePill)
+                        .background(ToyVioletPanelDark)
+                        .border(1.dp, ToyVioletPanelLight, DesignTokens.ShapePill)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "OWNED",
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ToyLimeLight
+                    )
+                }
+            } else {
+                ShopCurrencyPricePill(
+                    amountText = if (usesGems) "$priceGems" else "$priceCoins",
+                    currencyType = if (usesGems) "gem" else "coin"
+                )
             }
 
-            // Exactly one action button, the same 48.dp height on every card.
-            ShopActionButton(
-                text = buttonText,
-                gradient = buttonGradient,
-                enabled = buttonEnabled,
-                testTag = buttonTestTag,
-                onClick = onButtonClick
-            )
+            when {
+                isEquipped -> {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(ShopBuyButtonHeight)
+                            .clip(DesignTokens.ShapeButtonStory)
+                            .background(Brush.verticalGradient(listOf(ToyLimeMid, ToyLimeShadow)))
+                            .border(1.5.dp, ToyLimeLight, DesignTokens.ShapeButtonStory),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ToyIcon(glyph = ToyGlyph.CHECK, size = 15.dp, tint = Color(0xFF0B2E23))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "EQUIPPED",
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF0B2E23)
+                        )
+                    }
+                }
+                isUnlocked -> {
+                    JewelButton(
+                        text = "EQUIP",
+                        style = JewelButtonStyle.PLUM,
+                        minHeight = ShopBuyButtonHeight,
+                        onClick = onAction,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                else -> {
+                    JewelButton(
+                        text = "BUY",
+                        style = JewelButtonStyle.GOLD,
+                        minHeight = ShopBuyButtonHeight,
+                        onClick = onAction,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun ShopPricePill(
-    text: String,
-    isGem: Boolean,
-    modifier: Modifier = Modifier
-) {
-    // Toybox Stage: price pills in Toy Orange with white drop bevel
-    Box(
-        modifier = modifier
-            .height(ShopCardPricePillHeight)
-            .clip(DesignTokens.ShapePill)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFFFF9D2E), Color(0xFFF97D0C))
-                )
-            )
-            .border(1.2.dp, Color.White.copy(alpha = 0.75f), DesignTokens.ShapePill)
-            .padding(horizontal = DesignTokens.Space12),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            fontFamily = Baloo2FontFamily,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            color = Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun ShopActionButton(
-    text: String,
-    gradient: Brush,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    testTag: String? = null
-) {
-    // Pass 5: shop actions are JewelButtons — sunset for buying, mint for the
-    // equipped state. (The legacy gradient param is kept for call-site
-    // compatibility; the jewel style now owns the look.)
-    val style = if (text == "EQUIPPED") {
-        com.example.balloonpop.ui.components.JewelButtonStyle.MINT
-    } else {
-        com.example.balloonpop.ui.components.JewelButtonStyle.SUNSET
-    }
-    com.example.balloonpop.ui.components.JewelButtonContainer(
-        onClick = onClick,
-        style = style,
-        enabled = enabled,
-        minHeight = ShopBuyButtonHeight,
-        shape = DesignTokens.ShapeButtonStory,
-        testTag = testTag,
-        modifier = modifier.fillMaxWidth()
-    ) {
-        if (text == "EQUIPPED") {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = Color(0xFF0B2E23),
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.width(DesignTokens.Space4))
-        }
-        Text(
-            text = text,
-            fontFamily = Baloo2FontFamily,
-            fontSize = DesignTokens.SizeBody,
-            fontWeight = FontWeight.ExtraBold,
-            color = if (text == "EQUIPPED") Color(0xFF0B2E23) else Color.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-/**
- * Booster card: owned count badge, booster description, the single coin
- * price from [BoosterPrices] and one BUY button that buys with coins.
- * Accent colours match the gameplay booster dock.
- */
-@Composable
-private fun BoosterItemCard(
-    booster: InGameBooster,
-    ownedCount: Int,
-    onBuy: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val accent = when (booster) {
-        InGameBooster.THUNDER_STRIKE -> Color(0xFFA6F750)
-        InGameBooster.COLOR_BOMB -> Color(0xFFB03060)
-        InGameBooster.HAMMER_SMASH -> Color(0xFFFFC531)
-        InGameBooster.FREEZE_BLIZZARD -> Color(0xFFA6F750)
-        InGameBooster.TORNADO_VORTEX -> Color(0xFF7EE82E)
-    }
-
-    UniformShopCard(
-        title = booster.displayName,
-        subtitle = booster.description,
-        artType = booster.id,
-        artColor = accent,
-        badgeText = "Owned ×$ownedCount",
-        priceText = "🪙 ${BoosterPrices.COIN_PRICE}",
-        priceIsGem = false,
-        buttonText = "BUY",
-        buttonGradient = DesignTokens.CtaGradient,
-        buttonTestTag = "shop_buy_${booster.id}",
-        onButtonClick = onBuy,
-        borderBrush = Brush.verticalGradient(
-            listOf(accent.copy(alpha = 0.55f), Color(0x11FFFFFF))
-        ),
-        modifier = modifier
-    )
-}
-
-/**
- * Cosmetic item card on the shared uniform grid. Purchase logic is
- * unchanged: the single action button calls the same onAction the screen
- * received (buy / equip for that item).
- */
-@Composable
-private fun CosmeticItemCard(
-    title: String,
-    description: String,
-    icon: ToyGlyph,
-    iconBgColor: Color,
-    priceCoins: Int,
-    priceGems: Int,
-    isUnlocked: Boolean,
-    isEquipped: Boolean,
-    previewBrush: Brush? = null,
-    // Pass 20: explicit art routing — callers pass "hammer <id>",
-    // "frame <id>", "blade <id>", "flame <id>", "theme <id>" or
-    // "balloon <id>" so ShopItemArt draws the right glyph per item
-    // instead of guessing from the title text (mallets without the
-    // word "hammer" used to fall through to the generic rainbow orb).
-    artType: String = "$title $description".lowercase(),
-    artBorderBrush: Brush? = null,
-    onAction: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val usesGems = priceGems > 0
-    UniformShopCard(
-        title = title,
-        subtitle = description,
-        artType = artType,
-        artColor = iconBgColor,
-        previewBrush = previewBrush,
-        badgeText = if (isEquipped) "EQUIPPED" else null,
-        priceText = when {
-            isUnlocked -> "OWNED"
-            usesGems -> "💎 $priceGems"
-            else -> "🪙 $priceCoins"
-        },
-        priceIsGem = usesGems,
-        buttonText = when {
-            isEquipped -> "EQUIPPED"
-            isUnlocked -> "EQUIP"
-            else -> "BUY"
-        },
-        buttonGradient = when {
-            isEquipped -> Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF064E3B)))
-            isUnlocked -> Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF059669)))
-            usesGems -> Brush.horizontalGradient(listOf(Color(0xFF63C70A), Color(0xFF0369A1)))
-            else -> DesignTokens.GoldGradient
-        },
-        buttonEnabled = !isEquipped,
-        onButtonClick = onAction,
-        borderBrush = if (isEquipped) {
-            Brush.verticalGradient(listOf(Color(0xFF7EE82E), Color(0xFF059669)))
-        } else {
-            artBorderBrush ?: Brush.verticalGradient(
-                listOf(Color.White.copy(alpha = 0.45f), Color(0xFF7E38B3))
-            )
-        },
-        modifier = modifier
-    )
-}
-
-/**
- * Diamond / gem pack card on the shared uniform grid. The pack's priceTag
- * is the price pill; the single action button keeps the existing claim
- * behaviour (handled by the caller).
- */
-@Composable
-private fun DiamondStoreCard(
+private fun DiamondToyStoreCard(
     pack: DiamondStorePack,
-    onClaim: () -> Unit,
-    modifier: Modifier = Modifier
+    onClaim: () -> Unit
 ) {
     val subtitle = if (pack.bonusTag != null) {
-        "+${pack.diamondsAmount} Gems • ${pack.bonusTag}"
+        "+${pack.diamondsAmount} Gems - ${pack.bonusTag}"
     } else {
         "+${pack.diamondsAmount} Gems"
     }
 
-    UniformShopCard(
-        title = pack.title,
-        subtitle = subtitle,
-        artType = "diamond pack",
-        artColor = DiamondBlue,
-        // Pass 20: the ad pack's pill used to read "FREE 🎁" / "INSTANT" —
-        // it now states the offer plainly: 1 FREE claim, with the gem mark.
-        badgeText = if (pack.isAdReward) "FREE" else pack.bonusTag,
-        priceText = if (pack.isAdReward) "1 FREE 💎" else pack.priceTag,
-        priceIsGem = true,
-        buttonText = when {
-            pack.isAdReward -> "WATCH AD"
-            pack.id == "coin_convert_pack" -> "EXCHANGE"
-            else -> "BUY"
-        },
-        buttonGradient = Brush.horizontalGradient(
-            listOf(Color(0xFF63C70A), Color(0xFF0369A1))
-        ),
-        onButtonClick = onClaim,
-        borderBrush = Brush.verticalGradient(
-            listOf(Color(0xFFA6F750), Color(0xFF0369A1))
-        ),
-        modifier = modifier
-    )
+    ToyPanelCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(ShopCardHeight),
+        borderColor = ToyGoldTop,
+        cornerRadius = 18.dp,
+        contentPadding = PaddingValues(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardArtHeight)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(ToyVioletPanelDark)
+                    .border(1.dp, ToyGoldTop.copy(alpha = 0.65f), RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                ShopItemArt(
+                    type = "diamond pack",
+                    title = pack.title,
+                    primaryColor = DiamondBlue,
+                    modifier = Modifier.size(50.dp)
+                )
+                val badge = if (pack.isAdReward) "FREE" else pack.bonusTag
+                if (badge != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyGoldTop)
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = badge,
+                            fontFamily = Baloo2FontFamily,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Black,
+                            color = Color(0xFF3E1900),
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardTitleHeight),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = pack.title,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Black,
+                    color = CreamText,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 17.sp
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(ShopCardSubtitleHeight),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Text(
+                    text = subtitle,
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = CreamTextMuted,
+                    textAlign = TextAlign.Center,
+                    maxLines = 4,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 13.sp
+                )
+            }
+
+            if (pack.isAdReward) {
+                ShopCurrencyPricePill(amountText = "1 FREE", currencyType = "gem")
+            } else {
+                Box(
+                    modifier = Modifier
+                        .height(ShopCardPricePillHeight)
+                        .clip(DesignTokens.ShapePill)
+                        .background(Brush.verticalGradient(listOf(ToyOrangeTop, ToyOrangeBottom)))
+                        .border(1.dp, ToyGoldHighlight, DesignTokens.ShapePill)
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = pack.priceTag,
+                        fontFamily = Baloo2FontFamily,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Black,
+                        color = Color.White,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            val btnText = when {
+                pack.isAdReward -> "WATCH AD"
+                pack.id == "coin_convert_pack" -> "EXCHANGE"
+                else -> "BUY"
+            }
+            JewelButton(
+                text = btnText,
+                style = JewelButtonStyle.GOLD,
+                minHeight = ShopBuyButtonHeight,
+                onClick = onClaim,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+@Composable
+private fun ShopCurrencyPricePill(
+    amountText: String,
+    currencyType: String
+) {
+    Row(
+        modifier = Modifier
+            .height(ShopCardPricePillHeight)
+            .clip(DesignTokens.ShapePill)
+            .background(ToyVioletPanelDark)
+            .border(1.dp, ToyGoldTop.copy(alpha = 0.75f), DesignTokens.ShapePill)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        CurrencyArt(type = currencyType, modifier = Modifier.size(14.dp))
+        Text(
+            text = amountText,
+            fontFamily = Baloo2FontFamily,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Black,
+            color = CreamText,
+            maxLines = 1
+        )
+    }
+}
+
+/**
+ * Pass 32 Step 8: Draws an actual gameplay-style Canvas balloon preview for
+ * each [BalloonSkin] using its real palette, surface pattern, gloss strength,
+ * cute face, tie knot, and string.
+ */
+@Composable
+private fun BalloonSkinCanvasPreview(
+    skin: BalloonSkin,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.44f
+        val rx = w * 0.34f
+        val ry = h * 0.39f
+        val primary = skin.palette.firstOrNull() ?: ToyPinkTop
+        val secondary = skin.palette.getOrNull(1) ?: ToyGoldHighlight
+        val tertiary = skin.palette.getOrNull(2) ?: primary
+
+        // String
+        val stringPath = Path().apply {
+            moveTo(cx, cy + ry + 3f)
+            cubicTo(cx - 5f, cy + ry + 9f, cx + 5f, cy + ry + 14f, cx - 2f, h * 0.96f)
+        }
+        drawPath(stringPath, Color.White.copy(alpha = 0.55f), style = Stroke(width = 1.8f, cap = StrokeCap.Round))
+
+        // Knot
+        val knot = Path().apply {
+            moveTo(cx - 4f, cy + ry - 1f)
+            lineTo(cx + 4f, cy + ry - 1f)
+            lineTo(cx + 6f, cy + ry + 5f)
+            lineTo(cx - 6f, cy + ry + 5f)
+            close()
+        }
+        drawPath(knot, primary)
+
+        // Balloon body
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.4f * skin.glossStrength.coerceIn(0.4f, 1.4f)),
+                    primary,
+                    secondary
+                ),
+                center = Offset(cx - rx * 0.25f, cy - ry * 0.25f),
+                radius = ry * 1.45f
+            ),
+            topLeft = Offset(cx - rx, cy - ry),
+            size = Size(rx * 2f, ry * 2f)
+        )
+
+        // Surface pattern
+        when (skin.pattern) {
+            BalloonPattern.STRIPES -> {
+                drawLine(
+                    color = secondary.copy(alpha = 0.65f),
+                    start = Offset(cx - rx * 0.85f, cy - ry * 0.22f),
+                    end = Offset(cx + rx * 0.85f, cy - ry * 0.22f),
+                    strokeWidth = 3.5f,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = tertiary.copy(alpha = 0.65f),
+                    start = Offset(cx - rx * 0.82f, cy + ry * 0.22f),
+                    end = Offset(cx + rx * 0.82f, cy + ry * 0.22f),
+                    strokeWidth = 3.5f,
+                    cap = StrokeCap.Round
+                )
+            }
+            BalloonPattern.POLKA -> {
+                drawCircle(secondary.copy(alpha = 0.75f), radius = rx * 0.14f, center = Offset(cx - rx * 0.42f, cy - ry * 0.28f))
+                drawCircle(tertiary.copy(alpha = 0.75f), radius = rx * 0.13f, center = Offset(cx + rx * 0.42f, cy - ry * 0.22f))
+                drawCircle(secondary.copy(alpha = 0.75f), radius = rx * 0.12f, center = Offset(cx, cy + ry * 0.42f))
+            }
+            BalloonPattern.SWIRL -> {
+                drawArc(
+                    color = Color.White.copy(alpha = 0.55f),
+                    startAngle = 20f,
+                    sweepAngle = 210f,
+                    useCenter = false,
+                    topLeft = Offset(cx - rx * 0.55f, cy - ry * 0.55f),
+                    size = Size(rx * 1.1f, ry * 1.1f),
+                    style = Stroke(width = 2.4f, cap = StrokeCap.Round)
+                )
+            }
+            BalloonPattern.SPARKLE -> {
+                drawCircle(Color.White.copy(alpha = 0.85f), radius = 2.5f, center = Offset(cx + rx * 0.42f, cy - ry * 0.32f))
+                drawCircle(ToyGoldHighlight, radius = 2.2f, center = Offset(cx - rx * 0.48f, cy + ry * 0.28f))
+                drawCircle(Color.White.copy(alpha = 0.8f), radius = 1.8f, center = Offset(cx + rx * 0.28f, cy + ry * 0.36f))
+            }
+            BalloonPattern.SOLID -> Unit
+        }
+
+        // Specular gloss highlight
+        drawOval(
+            color = Color.White.copy(alpha = (0.48f * skin.glossStrength).coerceIn(0.2f, 0.85f)),
+            topLeft = Offset(cx - rx * 0.68f, cy - ry * 0.68f),
+            size = Size(rx * 0.44f, ry * 0.30f)
+        )
+
+        // Cute eyes & smile
+        val eyeR = rx * 0.12f
+        drawCircle(Color(0xFF1F0C2A), radius = eyeR, center = Offset(cx - rx * 0.30f, cy + ry * 0.02f))
+        drawCircle(Color(0xFF1F0C2A), radius = eyeR, center = Offset(cx + rx * 0.30f, cy + ry * 0.02f))
+        drawCircle(Color.White, radius = eyeR * 0.4f, center = Offset(cx - rx * 0.27f, cy - ry * 0.01f))
+        drawCircle(Color.White, radius = eyeR * 0.4f, center = Offset(cx + rx * 0.33f, cy - ry * 0.01f))
+
+        val smile = Path().apply {
+            moveTo(cx - rx * 0.18f, cy + ry * 0.22f)
+            quadraticTo(cx, cy + ry * 0.38f, cx + rx * 0.18f, cy + ry * 0.22f)
+        }
+        drawPath(smile, Color(0xFF1F0C2A), style = Stroke(width = 2.2f, cap = StrokeCap.Round))
+    }
 }

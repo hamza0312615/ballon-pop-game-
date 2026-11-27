@@ -1,61 +1,73 @@
 package com.example.balloonpop.ui.dialogs
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.platform.LocalContext
-import com.example.balloonpop.audio.SoundManager
 import com.example.balloonpop.audio.MusicTheme
-import com.example.balloonpop.notification.DailyNotificationHelper
+import com.example.balloonpop.audio.SoundManager
 import com.example.balloonpop.model.BalloonType
-import com.example.balloonpop.ui.theme.*
+import com.example.balloonpop.notification.DailyNotificationHelper
+import com.example.balloonpop.ui.components.JewelButton
+import com.example.balloonpop.ui.components.JewelButtonStyle
 import com.example.balloonpop.ui.components.ToyGlyph
 import com.example.balloonpop.ui.components.ToyIcon
-import com.example.balloonpop.ui.components.ToySliderThumb
+import com.example.balloonpop.ui.components.ToyPanelDialog
 import com.example.balloonpop.ui.components.ToySwitch
+import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.CreamTextMuted
+import com.example.balloonpop.ui.theme.DesignTokens
+import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyBerryTop
+import com.example.balloonpop.ui.theme.ToyCyanTop
+import com.example.balloonpop.ui.theme.ToyGoldHighlight
+import com.example.balloonpop.ui.theme.ToyGoldTop
+import com.example.balloonpop.ui.theme.ToyLimeLight
+import com.example.balloonpop.ui.theme.ToyLimeMid
+import com.example.balloonpop.ui.theme.ToyPinkTop
+import com.example.balloonpop.ui.theme.ToyVioletPanel
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
 
-enum class SettingsSection(val label: String, val icon: ToyGlyph) {
-    AUDIO_HAPTICS("Audio", ToyGlyph.SPEAKER),
-    GRAPHICS_PERF("Graphics", ToyGlyph.BOLT),
-    // Pass 18: this tab is a balloon-types reference, not a code entry —
-    // the label now says what it actually shows.
-    CODEX_GUIDE("Guide", ToyGlyph.BOOK),
-    PRIVACY_POLICY("Play & Safety", ToyGlyph.SHIELD),
-    DATA_MANAGEMENT("Data", ToyGlyph.WARNING)
-}
-
-// Pass 12: music theme chips carry a drawn glyph, not an emoji prefix.
-private data class MusicThemeOption(
+private data class MusicTrackChoice(
     val theme: MusicTheme,
     val glyph: ToyGlyph,
     val label: String,
     val accent: Color
 )
 
+/**
+ * Pass 32 Step 8: Settings Dialog restyled onto a single Toy Panel dialog:
+ * - Quick rows: Music, Sound FX + one Volume slider, Vibration, Daily Reminders
+ * - Collapsed "Advanced" accordion: Graphics Quality, Screen Shake,
+ *   "Bigger tap area for balloons" (Wide Assist), Synth Track picker (5),
+ *   Preview Sounds (Pop, Click, Zap), and About/version (v1.5)
+ * - Danger zone: Reset Progress -> confirm ToyPanelDialog ("Cancel" / "WIPE DATA").
+ */
 @Composable
 fun SettingsDialog(
     isSoundMuted: Boolean,
@@ -84,1179 +96,487 @@ fun SettingsDialog(
     onSelectMusicTheme: ((MusicTheme) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    var selectedSection by remember { mutableStateOf(SettingsSection.AUDIO_HAPTICS) }
+    val context = LocalContext.current
+    val previewSoundManager = remember { SoundManager(context) }
+    var isNotificationEnabled by remember {
+        mutableStateOf(DailyNotificationHelper.isNotificationEnabled(context))
+    }
+    var advancedExpanded by remember { mutableStateOf(false) }
     var showResetConfirmDialog by remember { mutableStateOf(false) }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(Color(0xD9000000))
-            .clickable { /* Block background tap */ },
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            modifier = Modifier
-                .widthIn(max = 420.dp)
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.86f)
-                .shadow(24.dp, RoundedCornerShape(26.dp), spotColor = Color(0x6633103D))
-                .clip(RoundedCornerShape(26.dp))
-                .background(Color(0xFF33103D))
-                .border(
-                    1.5.dp,
-                    Color(0xFF7A3EAE),
-                    RoundedCornerShape(26.dp)
-                )
-                .padding(18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+    val effectiveVolume = if (onChangeSfxVolume != null) sfxVolume else soundVolume
+
+    val musicTracks = remember {
+        listOf(
+            MusicTrackChoice(MusicTheme.MEADOW_JOY, ToyGlyph.MUSIC, "Sunny Meadow", ToyLimeLight),
+            MusicTrackChoice(MusicTheme.TROPICAL_BOP, ToyGlyph.STAR, "Tropical Bop", ToyGoldHighlight),
+            MusicTrackChoice(MusicTheme.COSMIC_DREAM, ToyGlyph.SPARKLE, "Starlight Synth", ToyCyanTop),
+            MusicTrackChoice(MusicTheme.CYBER_PULSE, ToyGlyph.BOLT, "Clockwork Arcade", ToyPinkTop),
+            MusicTrackChoice(MusicTheme.BOSS_ANTHEM, ToyGlyph.CROWN, "Boss Anthem", ToyGoldTop)
+        )
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        ToyPanelDialog(
+            title = "SETTINGS",
+            onDismiss = onClose,
+            closeTestTag = "close_settings_button",
+            usePlatformDialog = false,
+            modifier = Modifier.testTag("settings_dialog")
         ) {
-            // Header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ToyIcon(glyph = ToyGlyph.GEAR, size = 26.dp, tint = Color(0xFFA6F750))
-                    Text(
-                        text = "SETTINGS & PRO HUB",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White,
-                        letterSpacing = 1.sp
-                    )
-                }
-
-                Box(
-                    modifier = Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF55277D))
-                        .border(1.dp, Color(0xFF7A3EAE), CircleShape)
-                        .clickable { onClose() }
-                        .testTag("close_settings_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "Close Settings",
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Navigation Tabs
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                SettingsSection.values().forEach { sec ->
-                    val isSelected = selectedSection == sec
-                    val bg = if (isSelected) {
-                        when (sec) {
-                            SettingsSection.AUDIO_HAPTICS -> Color(0xFF2A1450)
-                            SettingsSection.GRAPHICS_PERF -> Color(0xFF3D165C)
-                            SettingsSection.CODEX_GUIDE -> Color(0xFF4A3205)
-                            SettingsSection.PRIVACY_POLICY -> Color(0xFF1E4608)
-                            SettingsSection.DATA_MANAGEMENT -> Color(0xFF571414)
-                        }
-                    } else Color(0xFF3D165C)
-
-                    val borderC = if (isSelected) {
-                        when (sec) {
-                            SettingsSection.AUDIO_HAPTICS -> Color(0xFFA6F750)
-                            SettingsSection.GRAPHICS_PERF -> Color(0xFFB26BFF)
-                            SettingsSection.CODEX_GUIDE -> Color(0xFFFFC531)
-                            SettingsSection.PRIVACY_POLICY -> Color(0xFF7EE82E)
-                            SettingsSection.DATA_MANAGEMENT -> Color(0xFFFF7A7A)
-                        }
-                    } else Color(0xFF4A2470)
-
-                    val textC = if (isSelected) {
-                        when (sec) {
-                            SettingsSection.AUDIO_HAPTICS -> Color(0xFFD8F7B0)
-                            SettingsSection.GRAPHICS_PERF -> Color(0xFFE3C8FF)
-                            SettingsSection.CODEX_GUIDE -> Color(0xFFFFE29A)
-                            SettingsSection.PRIVACY_POLICY -> Color(0xFFB9F58A)
-                            SettingsSection.DATA_MANAGEMENT -> Color(0xFFFFB3B3)
-                        }
-                    } else Color(0xFFCDB8EC)
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(bg)
-                            .border(1.5.dp, borderC, RoundedCornerShape(12.dp))
-                            .clickable { selectedSection = sec }
-                            .testTag("settings_tab_${sec.name.lowercase()}")
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            ToyIcon(glyph = sec.icon, size = 18.dp, tint = textC)
-                            Text(
-                                text = sec.label,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 10.sp,
-                                maxLines = 1,
-                                color = textC
-                            )
-                        }
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            // Tab Content
-            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                when (selectedSection) {
-                    SettingsSection.AUDIO_HAPTICS -> {
-                        AudioHapticsSection(
-                            isSoundMuted = isSoundMuted,
-                            soundVolume = soundVolume,
-                            isMusicMuted = isMusicMuted,
-                            musicVolume = musicVolume,
-                            onToggleMusicMute = onToggleMusicMute,
-                            onChangeMusicVolume = onChangeMusicVolume,
-                            isSfxMuted = isSfxMuted,
-                            sfxVolume = sfxVolume,
-                            onToggleSfxMute = onToggleSfxMute,
-                            onChangeSfxVolume = onChangeSfxVolume,
-                            currentMusicTheme = currentMusicTheme,
-                            onSelectMusicTheme = onSelectMusicTheme,
-                            isVibrationEnabled = isVibrationEnabled,
-                            onToggleMute = onToggleMute,
-                            onChangeVolume = onChangeVolume,
-                            onToggleVibration = onToggleVibration
-                        )
-                    }
-                    SettingsSection.GRAPHICS_PERF -> {
-                        GraphicsPerfSection(
-                            isScreenShakeEnabled = isScreenShakeEnabled,
-                            graphicsQuality = graphicsQuality,
-                            isWideAssistEnabled = isWideAssistEnabled,
-                            onToggleScreenShake = onToggleScreenShake,
-                            onChangeGraphicsQuality = onChangeGraphicsQuality,
-                            onToggleWideAssist = onToggleWideAssist
-                        )
-                    }
-                    SettingsSection.CODEX_GUIDE -> {
-                        CodexGuideSection()
-                    }
-                    SettingsSection.PRIVACY_POLICY -> {
-                        PrivacyAndGooglePlaySection()
-                    }
-                    SettingsSection.DATA_MANAGEMENT -> {
-                        DataManagementSection(
-                            onRequestReset = { showResetConfirmDialog = true }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Footer Version Info
-            Text(
-                // Pass 18: real product name + real build version
-                // (versionName "1.4", app/build.gradle.kts); the old string
-                // claimed a different product, a wrong version, and an
-                // unprovable "60-120 FPS" figure.
-                text = "Balloon Pop Deluxe v1.4",
-                fontSize = 11.sp,
-                color = Color(0xFFD9C8F5),
-                textAlign = TextAlign.Center
-            )
-        }
-
-        // Reset Confirmation Dialog
-        if (showResetConfirmDialog) {
-            Box(
+            Column(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xAA000000)),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .heightIn(max = 500.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Quick Row 1: Music
+                SettingsToggleRow(
+                    glyph = ToyGlyph.MUSIC,
+                    glyphTint = ToyGoldHighlight,
+                    title = "Music",
+                    subtitle = if (isMusicMuted) "Muted" else "Background synth on",
+                    checked = !isMusicMuted,
+                    switchTestTag = "music_mute_toggle_switch",
+                    onCheckedChange = {
+                        if (onToggleMusicMute != null) onToggleMusicMute() else onToggleMute()
+                    }
+                )
+
+                // Quick Row 2: Sound FX + Single Volume Slider
                 Column(
                     modifier = Modifier
-                        .widthIn(max = 320.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFF3D165C))
-                        .border(1.5.dp, Color(0xFFFF5252), RoundedCornerShape(20.dp))
-                        .padding(20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ToyVioletPanelDark.copy(alpha = 0.85f))
+                        .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ToyIcon(glyph = ToyGlyph.WARNING, size = 38.dp, tint = Color(0xFFFFC531))
-                    Text(
-                        text = "RESET ALL PROGRESS?",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color(0xFFFF7A7A),
-                        textAlign = TextAlign.Center
-                    )
-                    Text(
-                        text = "This will wipe all coins, diamonds, weapons, unlocked frames, campaign stars, and records permanently.",
-                        fontSize = 12.sp,
-                        color = Color(0xFFF5EEFF),
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Button(
-                            onClick = { showResetConfirmDialog = false },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF55277D)),
-                            modifier = Modifier.weight(1f).testTag("cancel_reset_button")
-                        ) {
-                            Text("Cancel", fontSize = 12.sp, color = Color(0xFFF5EEFF))
-                        }
-                        Button(
-                            onClick = {
-                                showResetConfirmDialog = false
-                                onResetAllData()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
-                            modifier = Modifier.weight(1f).testTag("confirm_reset_button")
-                        ) {
-                            Text("WIPE DATA", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AudioHapticsSection(
-    isSoundMuted: Boolean,
-    soundVolume: Float,
-    isMusicMuted: Boolean,
-    musicVolume: Float,
-    onToggleMusicMute: (() -> Unit)?,
-    onChangeMusicVolume: ((Float) -> Unit)?,
-    isSfxMuted: Boolean,
-    sfxVolume: Float,
-    onToggleSfxMute: (() -> Unit)?,
-    onChangeSfxVolume: ((Float) -> Unit)?,
-    currentMusicTheme: MusicTheme,
-    onSelectMusicTheme: ((MusicTheme) -> Unit)?,
-    isVibrationEnabled: Boolean,
-    onToggleMute: () -> Unit,
-    onChangeVolume: (Float) -> Unit,
-    onToggleVibration: (Boolean) -> Unit
-) {
-    val context = LocalContext.current
-    val soundManager = remember { SoundManager.getInstance(context) }
-
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        // Pass 24: 48.dp bottom clearance so the last row (Music Volume
-        // slider) scrolls fully clear of the dialog footer.
-        contentPadding = PaddingValues(bottom = 48.dp)
-    ) {
-        // --- 1. Master Audio ---
-        item {
-            SettingCard(title = "MASTER AUDIO") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            // Pass 18: weighted so the label column wraps inside
-                            // the card instead of pushing the switch off the
-                            // right edge on narrow/wide-preview widths.
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            ToyIcon(glyph = if (isSoundMuted) ToyGlyph.SPEAKER_OFF else ToyGlyph.SPEAKER, size = 22.dp, tint = Color(0xFFA6F750))
+                            ToyIcon(glyph = ToyGlyph.SPEAKER, size = 20.dp, tint = ToyLimeLight)
                             Column {
                                 Text(
-                                    text = if (isSoundMuted) "Master Muted" else "Audio Enabled",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    text = "Sound FX",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = CreamText
                                 )
                                 Text(
-                                    text = "Global sound switch for all game audio",
+                                    text = if (isSfxMuted || isSoundMuted) "Muted" else "Volume ${(effectiveVolume * 100).toInt()}%",
+                                    fontFamily = NunitoFontFamily,
                                     fontSize = 11.sp,
-                                    color = Color(0xFFCDB8EC)
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = CreamTextMuted
                                 )
                             }
                         }
                         ToySwitch(
-                            checked = !isSoundMuted,
-                            onCheckedChange = { onToggleMute() },
-                            modifier = Modifier.testTag("mute_toggle_switch")
-                        )
-                    }
-
-                    if (!isSoundMuted) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(text = "Master Volume", fontSize = 12.sp, color = Color(0xFFCDB8EC))
-                                Text(
-                                    text = "${(soundVolume * 100).toInt()}%",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFA6F750)
-                                )
-                            }
-                            Slider(
-                                value = soundVolume,
-                                onValueChange = { onChangeVolume(it) },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFA6F750),
-                                    activeTrackColor = Color(0xFF63C70A),
-                                    inactiveTrackColor = Color(0xFF55277D)
-                                ),
-                                thumb = { ToySliderThumb() },
-                                modifier = Modifier.testTag("sound_volume_slider")
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // --- 2. Sound Effects (SFX) ---
-        item {
-            SettingCard(title = "SOUND EFFECTS (SFX)") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = if (isSfxMuted || isSoundMuted) ToyGlyph.BELL_OFF else ToyGlyph.BALLOON, size = 22.dp, tint = Color(0xFFFF7BAC))
-                            Column {
-                                Text(
-                                    text = if (isSfxMuted || isSoundMuted) "SFX Muted" else "SFX Enabled",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Balloons, pop bursts, hammer strikes, clicks",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFCDB8EC)
-                                )
-                            }
-                        }
-                        ToySwitch(
-                            checked = !isSfxMuted && !isSoundMuted,
+                            checked = !(isSfxMuted || isSoundMuted),
                             onCheckedChange = {
-                                if (onToggleSfxMute != null) {
-                                    onToggleSfxMute()
-                                } else {
-                                    soundManager.toggleSfxMute()
-                                }
+                                if (onToggleSfxMute != null) onToggleSfxMute() else onToggleMute()
                             },
                             modifier = Modifier.testTag("sfx_mute_toggle_switch")
                         )
                     }
 
-                    if (!isSfxMuted && !isSoundMuted) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(text = "SFX Volume", fontSize = 12.sp, color = Color(0xFFCDB8EC))
-                                Text(
-                                    text = "${(sfxVolume * 100).toInt()}%",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFA6F750)
-                                )
-                            }
-                            Slider(
-                                value = sfxVolume,
-                                onValueChange = {
-                                    onChangeSfxVolume?.invoke(it) ?: soundManager.setSfxVolume(it)
-                                },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFA6F750),
-                                    activeTrackColor = Color(0xFF63C70A),
-                                    inactiveTrackColor = Color(0xFF55277D)
-                                ),
-                                thumb = { ToySliderThumb() },
-                                modifier = Modifier.testTag("sfx_volume_slider")
-                            )
-                        }
+                    Slider(
+                        value = effectiveVolume.coerceIn(0f, 1f),
+                        onValueChange = { v ->
+                            onChangeVolume(v)
+                            onChangeSfxVolume?.invoke(v)
+                            onChangeMusicVolume?.invoke(v * 0.65f)
+                        },
+                        enabled = !(isSfxMuted || isSoundMuted),
+                        colors = SliderDefaults.colors(
+                            thumbColor = ToyGoldHighlight,
+                            activeTrackColor = ToyLimeMid,
+                            inactiveTrackColor = ToyVioletPanel
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("sfx_volume_slider")
+                    )
+                }
 
-                        // Test buttons for balloon pop and menu click
-                        Text(
-                            text = "PREVIEW SOUNDS",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFCDB8EC),
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { soundManager.playPop(35f) },
-                                modifier = Modifier.weight(1f).height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF3D165C),
-                                    contentColor = Color(0xFFA6F750)
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFA6F750).copy(alpha = 0.4f)),
-                                contentPadding = PaddingValues(horizontal = 6.dp)
-                            ) {
-                                ToyIcon(glyph = ToyGlyph.BALLOON, size = 14.dp, tint = Color(0xFFA6F750))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Pop", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { soundManager.playMenuClick() },
-                                modifier = Modifier.weight(1f).height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF3D165C),
-                                    contentColor = Color(0xFFA6F750)
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFA6F750).copy(alpha = 0.4f)),
-                                contentPadding = PaddingValues(horizontal = 6.dp)
-                            ) {
-                                ToyIcon(glyph = ToyGlyph.BELL, size = 14.dp, tint = Color(0xFFA6F750))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Click", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
-                            OutlinedButton(
-                                onClick = { soundManager.playZap() },
-                                modifier = Modifier.weight(1f).height(38.dp),
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.outlinedButtonColors(
-                                    containerColor = Color(0xFF3D165C),
-                                    contentColor = Color(0xFFFFD700)
-                                ),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFFD700).copy(alpha = 0.4f)),
-                                contentPadding = PaddingValues(horizontal = 6.dp)
-                            ) {
-                                ToyIcon(glyph = ToyGlyph.BOLT, size = 14.dp, tint = Color(0xFFFFD700))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Zap", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            }
+                // Quick Row 3: Vibration
+                SettingsToggleRow(
+                    glyph = ToyGlyph.BOLT,
+                    glyphTint = ToyCyanTop,
+                    title = "Vibration",
+                    subtitle = "Haptic pop & countdown buzz",
+                    checked = isVibrationEnabled,
+                    switchTestTag = "vibration_toggle_switch",
+                    onCheckedChange = onToggleVibration
+                )
+
+                // Quick Row 4: Daily Reminders
+                SettingsToggleRow(
+                    glyph = ToyGlyph.BELL,
+                    glyphTint = ToyPinkTop,
+                    title = "Daily Reminders",
+                    subtitle = "Once-a-day gift & mission alert",
+                    checked = isNotificationEnabled,
+                    switchTestTag = "notification_toggle_switch",
+                    onCheckedChange = { enabled ->
+                        isNotificationEnabled = enabled
+                        DailyNotificationHelper.setNotificationEnabled(context, enabled)
+                        if (enabled) {
+                            DailyNotificationHelper.scheduleDailyNotification(context)
+                        } else {
+                            DailyNotificationHelper.cancelDailyNotification(context)
                         }
                     }
-                }
-            }
-        }
+                )
 
-        // --- 3. Background Synth Music (BGM) ---
-        item {
-            SettingCard(title = "BACKGROUND SYNTH MUSIC") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Collapsed "Advanced" Accordion
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(ToyVioletPanelDark.copy(alpha = 0.85f))
+                        .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { advancedExpanded = !advancedExpanded }
+                            .padding(horizontal = 14.dp, vertical = 12.dp)
+                            .testTag("settings_advanced_toggle"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f).padding(end = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            ToyIcon(glyph = if (isMusicMuted || isSoundMuted) ToyGlyph.SPEAKER_OFF else ToyGlyph.MUSIC, size = 22.dp, tint = Color(0xFFFFC531))
-                            Column {
-                                Text(
-                                    text = if (isMusicMuted || isSoundMuted) "Music Muted" else "Synth Music Enabled",
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                Text(
-                                    text = "Procedural chiptune synth soundtrack",
-                                    fontSize = 11.sp,
-                                    color = Color(0xFFCDB8EC)
-                                )
-                            }
+                            ToyIcon(glyph = ToyGlyph.GEAR, size = 18.dp, tint = ToyGoldHighlight)
+                            Text(
+                                text = "Advanced",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = CreamText
+                            )
                         }
-                        ToySwitch(
-                            checked = !isMusicMuted && !isSoundMuted,
-                            onCheckedChange = {
-                                if (onToggleMusicMute != null) {
-                                    onToggleMusicMute()
-                                } else {
-                                    soundManager.toggleMusicMute()
-                                }
-                            },
-                            modifier = Modifier.testTag("music_mute_toggle_switch")
+                        ToyIcon(
+                            glyph = if (advancedExpanded) ToyGlyph.CHEVRON_UP else ToyGlyph.CHEVRON_DOWN,
+                            size = 18.dp,
+                            tint = CreamTextMuted
                         )
                     }
 
-                    if (!isMusicMuted && !isSoundMuted) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(text = "Music Volume", fontSize = 12.sp, color = Color(0xFFCDB8EC))
+                    AnimatedVisibility(
+                        visible = advancedExpanded,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            // 1. Graphics Quality
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "${(musicVolume * 100).toInt()}%",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFFB26BFF)
+                                    text = "GRAPHICS QUALITY",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ToyGoldHighlight,
+                                    letterSpacing = 0.8.sp
                                 )
-                            }
-                            Slider(
-                                value = musicVolume,
-                                onValueChange = {
-                                    onChangeMusicVolume?.invoke(it) ?: soundManager.setMusicVolume(it)
-                                },
-                                valueRange = 0f..1f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = Color(0xFFB26BFF),
-                                    activeTrackColor = Color(0xFF9333EA),
-                                    inactiveTrackColor = Color(0xFF55277D)
-                                ),
-                                thumb = { ToySliderThumb() },
-                                modifier = Modifier.testTag("music_volume_slider")
-                            )
-                        }
-
-                        // Theme Selection Chips
-                        Text(
-                            text = "SYNTH TRACK THEME",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFFCDB8EC),
-                            modifier = Modifier.padding(top = 4.dp)
-                        )
-
-                        val themes = listOf(
-                            MusicThemeOption(MusicTheme.MEADOW_JOY, ToyGlyph.FLOWER, "Meadow Joy", Color(0xFF10B981)),
-                            MusicThemeOption(MusicTheme.COSMIC_DREAM, ToyGlyph.STAR, "Cosmic Dream", Color(0xFF8B5CF6)),
-                            MusicThemeOption(MusicTheme.TROPICAL_BOP, ToyGlyph.SUN, "Tropical Bop", Color(0xFFF59E0B)),
-                            MusicThemeOption(MusicTheme.CYBER_PULSE, ToyGlyph.BOLT, "Clockwork Pulse", Color(0xFFA6F750)),
-                            MusicThemeOption(MusicTheme.BOSS_ANTHEM, ToyGlyph.CROWN, "Boss Anthem", Color(0xFFFF5252))
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            themes.chunked(2).forEach { rowThemes ->
+                                val qualities = listOf(
+                                    Triple("ULTRA", "Ultra", "quality_btn_ultra"),
+                                    Triple("BALANCED", "Balanced", "quality_btn_balanced"),
+                                    Triple("BATTERY_SAVER", "Saver", "quality_btn_battery_saver")
+                                )
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    rowThemes.forEach { (thm, glyph, label, accentColor) ->
-                                        val isCurrent = currentMusicTheme == thm
+                                    qualities.forEach { (key, label, tag) ->
+                                        val selected = graphicsQuality.equals(key, ignoreCase = true)
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(
-                                                    if (isCurrent) accentColor.copy(alpha = 0.25f)
-                                                    else Color(0xFF2A1450)
-                                                )
+                                                .height(38.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (selected) ToyLimeMid.copy(alpha = 0.25f) else ToyVioletPanel)
                                                 .border(
-                                                    1.dp,
-                                                    if (isCurrent) accentColor else Color(0xFF4A2470),
-                                                    RoundedCornerShape(10.dp)
+                                                    width = if (selected) 1.5.dp else 1.dp,
+                                                    color = if (selected) ToyLimeLight else ToyVioletPanelLight,
+                                                    shape = RoundedCornerShape(12.dp)
                                                 )
-                                                .clickable {
-                                                    soundManager.playMenuClick()
-                                                    onSelectMusicTheme?.invoke(thm) ?: soundManager.setMusicTheme(thm)
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                                                .clickable { onChangeGraphicsQuality(key) }
+                                                .testTag(tag),
                                             contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                fontFamily = Baloo2FontFamily,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (selected) ToyLimeLight else CreamText,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 2. Screen Shake
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "Screen Shake",
+                                        fontFamily = Baloo2FontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CreamText
+                                    )
+                                    Text(
+                                        text = "Camera jolt on bombs and hammer smashes",
+                                        fontFamily = NunitoFontFamily,
+                                        fontSize = 11.sp,
+                                        color = CreamTextMuted
+                                    )
+                                }
+                                ToySwitch(
+                                    checked = isScreenShakeEnabled,
+                                    onCheckedChange = onToggleScreenShake,
+                                    modifier = Modifier.testTag("shake_toggle_switch")
+                                )
+                            }
+
+                            // 3. Bigger tap area for balloons (Wide Assist)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        text = "Bigger tap area for balloons",
+                                        fontFamily = Baloo2FontFamily,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = CreamText
+                                    )
+                                    Text(
+                                        text = "Expands pop radius by 30% for relaxed, easier tapping",
+                                        fontFamily = NunitoFontFamily,
+                                        fontSize = 11.sp,
+                                        color = CreamTextMuted
+                                    )
+                                }
+                                ToySwitch(
+                                    checked = isWideAssistEnabled,
+                                    onCheckedChange = onToggleWideAssist,
+                                    modifier = Modifier.testTag("assist_toggle_switch")
+                                )
+                            }
+
+                            // 4. Synth Track Picker (5 tracks, zero emoji)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "SYNTH TRACK",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ToyGoldHighlight,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    musicTracks.forEach { option ->
+                                        val isCurrent = currentMusicTheme == option.theme
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (isCurrent) ToyVioletPanel else Color(0xFF280C40))
+                                                .border(
+                                                    width = if (isCurrent) 1.5.dp else 1.dp,
+                                                    color = if (isCurrent) ToyGoldTop else ToyVioletPanelLight.copy(alpha = 0.45f),
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .clickable { onSelectMusicTheme?.invoke(option.theme) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                .testTag("music_theme_${option.theme.name.lowercase()}"),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                                             ) {
-                                                ToyIcon(glyph = glyph, size = 13.dp, tint = accentColor)
+                                                ToyIcon(glyph = option.glyph, size = 16.dp, tint = option.accent)
                                                 Text(
-                                                    text = label,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                                    color = if (isCurrent) Color.White else Color(0xFFF5EEFF)
+                                                    text = option.label,
+                                                    fontFamily = Baloo2FontFamily,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = if (isCurrent) ToyGoldHighlight else CreamText
                                                 )
-                                                if (isCurrent) {
-                                                    Text(text = "✓", fontSize = 10.sp, color = accentColor, fontWeight = FontWeight.Bold)
-                                                }
+                                            }
+                                            if (isCurrent) {
+                                                ToyIcon(glyph = ToyGlyph.CHECK, size = 14.dp, tint = ToyLimeLight)
                                             }
                                         }
                                     }
-                                    if (rowThemes.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
                                 }
                             }
-                        }
-                    }
-                }
-            }
-        }
 
-        // --- 4. Haptic Feedback ---
-        item {
-            SettingCard(title = "HAPTIC FEEDBACK") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = ToyGlyph.VIBRATE, size = 22.dp, tint = Color(0xFFB26BFF))
-                            Text(
-                                text = "Device Vibration",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Text(
-                            text = "Tactile impact feedback on hammer strikes and combos",
-                            fontSize = 11.sp,
-                            color = Color(0xFFCDB8EC),
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                    ToySwitch(
-                            checked = isVibrationEnabled,
-                            onCheckedChange = { onToggleVibration(it) },
-                            modifier = Modifier.testTag("vibration_toggle_switch")
-                        )
-                }
-            }
-        }
-
-        // Daily Notification Section
-        item {
-            val context = LocalContext.current
-            var isNotifEnabled by remember {
-                mutableStateOf(DailyNotificationHelper.isNotificationEnabled(context))
-            }
-            var testSent by remember { mutableStateOf(false) }
-
-            SettingCard(title = "DAILY MOBILE NOTIFICATIONS (1x A DAY)") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                ToyIcon(glyph = ToyGlyph.BELL, size = 22.dp, tint = Color(0xFFFFC531))
+                            // 5. Preview Sounds (Pop, Click, Zap)
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "Daily Rewards Reminder",
-                                    fontSize = 14.sp,
+                                    text = "PREVIEW SOUNDS",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ToyGoldHighlight,
+                                    letterSpacing = 0.8.sp
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    JewelButton(
+                                        text = "Pop",
+                                        style = JewelButtonStyle.PLUM,
+                                        minHeight = 40.dp,
+                                        onClick = { previewSoundManager.playBalloonPop(BalloonType.STANDARD) },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    JewelButton(
+                                        text = "Click",
+                                        style = JewelButtonStyle.PLUM,
+                                        minHeight = 40.dp,
+                                        onClick = { previewSoundManager.playMenuClick() },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    JewelButton(
+                                        text = "Zap",
+                                        style = JewelButtonStyle.PLUM,
+                                        minHeight = 40.dp,
+                                        onClick = { previewSoundManager.playThunder() },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
+
+                            // 6. About / Version
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color(0xFF280C40))
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Balloon Pop Deluxe",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White
+                                    color = CreamText
+                                )
+                                Text(
+                                    text = "v1.5",
+                                    fontFamily = Baloo2FontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = ToyGoldHighlight
                                 )
                             }
-                            Text(
-                                text = "Sends 1 friendly notification each day for free spins, rewards & streaks",
-                                fontSize = 11.sp,
-                                color = Color(0xFFCDB8EC),
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
                         }
-                        ToySwitch(
-                            checked = isNotifEnabled,
-                            onCheckedChange = {
-                                isNotifEnabled = it
-                                DailyNotificationHelper.setNotificationEnabled(context, it)
-                            },
-                            modifier = Modifier.testTag("notification_toggle_switch")
-                        )
                     }
+                }
 
-                    // Test Notification Button
-                    Button(
-                        onClick = {
-                            DailyNotificationHelper.showNotification(context, isTest = true)
-                            testSent = true
+                // Danger Zone: Reset Progress
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp)
+                ) {
+                    JewelButton(
+                        text = "Reset Progress",
+                        style = JewelButtonStyle.BERRY,
+                        minHeight = 46.dp,
+                        testTag = "open_reset_dialog_button",
+                        leading = {
+                            ToyIcon(glyph = ToyGlyph.WARNING, size = 16.dp, tint = Color.White)
                         },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF1E1220)
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF2A55)),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("send_test_notification_btn")
-                    ) {
-                        Text(
-                            text = if (testSent) "✓ TEST NOTIFICATION SENT!" else "SEND TEST NOTIFICATION NOW",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Black,
-                            color = if (testSent) Color(0xFF86EFAC) else Color(0xFFFF85A1)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GraphicsPerfSection(
-    isScreenShakeEnabled: Boolean,
-    graphicsQuality: String,
-    isWideAssistEnabled: Boolean,
-    onToggleScreenShake: (Boolean) -> Unit,
-    onChangeGraphicsQuality: (String) -> Unit,
-    onToggleWideAssist: (Boolean) -> Unit
-) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
-        item {
-            SettingCard(title = "PERFORMANCE & REFRESH RATE") {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "Select your graphics tier to maximize FPS and battery efficiency:",
-                        fontSize = 11.sp,
-                        color = Color(0xFFB79BDB)
+                        onClick = { showResetConfirmDialog = true },
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        listOf(
-                            // Pass 18: honest tier labels — no fixed FPS promises.
-                            Triple("ULTRA", "Ultra", "Max FX"),
-                            Triple("BALANCED", "Smooth", "Standard FX"),
-                            Triple("BATTERY_SAVER", "Eco", "Low Particle")
-                        ).forEach { (modeKey, modeTitle, modeDesc) ->
-                            val isSelected = graphicsQuality == modeKey
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isSelected) Color(0xFF2A1450) else Color(0xFF3D165C))
-                                    .border(
-                                        1.5.dp,
-                                        if (isSelected) Color(0xFFA6F750) else Color(0xFF4A2470),
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { onChangeGraphicsQuality(modeKey) }
-                                    .testTag("quality_btn_${modeKey.lowercase()}")
-                                    .padding(vertical = 10.dp, horizontal = 4.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    ToyIcon(
-                                        glyph = when (modeKey) {
-                                            "ULTRA" -> ToyGlyph.BOLT
-                                            "BALANCED" -> ToyGlyph.GAUGE
-                                            else -> ToyGlyph.BATTERY
-                                        },
-                                        size = 17.dp,
-                                        tint = if (isSelected) Color(0xFFA6F750) else Color(0xFFCDB8EC)
-                                    )
-                                    Spacer(modifier = Modifier.height(3.dp))
-                                    Text(
-                                        text = modeTitle,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color(0xFFA6F750) else Color.White
-                                    )
-                                    Text(
-                                        text = modeDesc,
-                                        fontSize = 8.sp,
-                                        color = if (isSelected) Color(0xFFD8F7B0) else Color(0xFFCDB8EC)
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
         }
 
-        item {
-            SettingCard(title = "SCREEN SHAKE EFFECTS") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = ToyGlyph.BOLT, size = 22.dp, tint = Color(0xFFFFC531))
-                            Text(
-                                text = "Dynamic Camera Shake",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Text(
-                            text = "Shakes screen on bomb detonations and heavy hammer smashes",
-                            fontSize = 11.sp,
-                            color = Color(0xFFCDB8EC),
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                    ToySwitch(
-                            checked = isScreenShakeEnabled,
-                            onCheckedChange = { onToggleScreenShake(it) },
-                            modifier = Modifier.testTag("shake_toggle_switch")
-                        )
+        // Confirmation Toy Panel Dialog for Reset Progress
+        if (showResetConfirmDialog) {
+            ToyPanelDialog(
+                title = "WIPE ALL PROGRESS?",
+                onDismiss = { showResetConfirmDialog = false },
+                usePlatformDialog = false,
+                modifier = Modifier.testTag("reset_confirm_dialog"),
+                heroSlot = {
+                    JewelButton(
+                        text = "WIPE DATA",
+                        style = JewelButtonStyle.BERRY,
+                        minHeight = 50.dp,
+                        testTag = "confirm_reset_button",
+                        onClick = {
+                            showResetConfirmDialog = false
+                            onResetAllData()
+                            onClose()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                },
+                secondaryRowSlot = {
+                    JewelButton(
+                        text = "Cancel",
+                        style = JewelButtonStyle.PLUM,
+                        minHeight = 46.dp,
+                        testTag = "cancel_reset_button",
+                        onClick = { showResetConfirmDialog = false },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
-            }
-        }
-
-        item {
-            SettingCard(title = "SMASHER HIT RADIUS ASSIST") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            ToyIcon(glyph = ToyGlyph.TARGET, size = 22.dp, tint = Color(0xFFFF5252))
-                            Text(
-                                text = "Wide Hit Detection (+30%)",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White
-                            )
-                        }
-                        Text(
-                            text = "Expands hammer pop radius for relaxed and easier popping",
-                            fontSize = 11.sp,
-                            color = Color(0xFFCDB8EC),
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-                    ToySwitch(
-                            checked = isWideAssistEnabled,
-                            onCheckedChange = { onToggleWideAssist(it) },
-                            modifier = Modifier.testTag("assist_toggle_switch")
-                        )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun CodexGuideSection() {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        contentPadding = PaddingValues(bottom = 16.dp)
-    ) {
-        item {
-            Text(
-                text = "BALLOON TYPES & ABILITIES",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Black,
-                color = Color(0xFFA6F750),
-                letterSpacing = 1.sp
-            )
-        }
-
-        val codexItems = listOf(
-            Triple("Standard Balloon", "+10 pts", "Regular balloon with character emotions. Pop quickly to build combos!"),
-            Triple("Golden Balloon", "+50 pts • +5🪙", "Gleaming golden star balloon. Grants bonus gold coins on pop!"),
-            Triple("Rainbow Balloon", "+30 pts • +2🪙", "Prismatic balloon with high combo power and instant coins."),
-            Triple("Freeze Balloon", "Slow-Mo 4s", "Instant deep freeze! Slows all rising balloons by 65% for easy combo chains."),
-            Triple("Multiplier Balloon", "2X Score 5s", "Doubles all points and combo rewards for 5 seconds."),
-            Triple("Heart Balloon", "+1 Life / +10 pts", "Restores 1 missing heart. If hearts are full, gives bonus points instead."),
-            Triple("Bomb Balloon", "Danger! -1 Life", "Avoid hitting! Causes severe shockwave and deducts 1 life heart.")
-        )
-
-        val codexGlyphs = listOf(
-            ToyGlyph.BALLOON, ToyGlyph.STAR, ToyGlyph.RAINBOW, ToyGlyph.SNOWFLAKE,
-            ToyGlyph.STAR, ToyGlyph.HEART, ToyGlyph.BOMB
-        )
-        val codexTints = listOf(
-            Color(0xFFFF7BAC), Color(0xFFFFC531), Color.White, Color(0xFF7DD3FC),
-            Color(0xFFFFC531), Color(0xFFFF5252), Color(0xFFCDB8EC)
-        )
-
-        items(codexItems.size) { index ->
-            val (title, badge, desc) = codexItems[index]
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shadow(2.dp, RoundedCornerShape(14.dp))
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF3D165C))
-                    .border(1.5.dp, Color(0xFF7A3EAE), RoundedCornerShape(14.dp))
-                    .padding(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            ToyIcon(glyph = codexGlyphs[index], size = 17.dp, tint = codexTints[index])
-                            Text(text = title, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF4A3205))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(text = badge, fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color(0xFFFFE29A))
-                        }
-                    }
-                    Text(text = desc, fontSize = 11.sp, color = Color(0xFFCDB8EC))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PrivacyAndGooglePlaySection() {
-    val scrollState = rememberScrollState()
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        // Certified Google Play Compliance Card
-        SettingCard(title = "GOOGLE PLAY POLICY COMPLIANCE") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToyIcon(glyph = ToyGlyph.SHIELD, size = 18.dp, tint = Color(0xFF7EE82E))
-                    Text(
-                        text = "100% Policy Certified & Vetted",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF7EE82E)
-                    )
-                }
-                Text(
-                    text = "• App Title & Metadata: Fully compliant (<30 characters, clean naming, no misleading tags).\n" +
-                            "• Target API Level: Android 15 (API 35/36 Ready).\n" +
-                            "• Network Security: Plaintext traffic strictly disabled (usesCleartextTraffic=false).\n" +
-                            "• Code Integrity: R8 & ProGuard rules active to safeguard game algorithms.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFF5EEFF),
-                    lineHeight = 16.sp
-                )
-            }
-        }
-
-        // Data Safety & Zero-Tracking Card
-        SettingCard(title = "DATA SAFETY & PRIVACY GUARANTEE") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToyIcon(glyph = ToyGlyph.LOCK, size = 18.dp, tint = Color(0xFFA6F750))
-                    Text(
-                        text = "Zero Data Collection",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFA6F750)
-                    )
-                }
-                Text(
-                    text = "• No Personal Data: We do NOT collect, record, track, or share names, emails, contacts, locations, or advertising IDs.\n" +
-                            "• Zero-Permission Access: No camera, mic, external storage, or location permissions requested.\n" +
-                            "• 100% Local Storage: High scores, stars, and coins are kept solely on your device in secure sandbox storage.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFF5EEFF),
-                    lineHeight = 16.sp
-                )
-            }
-        }
-
-        // Family Safety & COPPA Compliance
-        SettingCard(title = "FAMILY & AGE APPROPRIATE") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToyIcon(glyph = ToyGlyph.PERSON, size = 18.dp, tint = Color(0xFFFFC531))
-                    Text(
-                        text = "Designed for Families & All Ages",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFFC531)
-                    )
-                }
-                Text(
-                    text = "Suitable for all audiences. Zero violence, zero predatory gambling mechanics, and fully compliant with Google Play Families policy.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFF5EEFF),
-                    lineHeight = 15.sp
-                )
-            }
-        }
-
-        // Security & Anti-Cheat Protection Card
-        SettingCard(title = "ANTI-CHEAT & DATA INTEGRITY SECURITY") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    ToyIcon(glyph = ToyGlyph.SHIELD, size = 18.dp, tint = Color(0xFF7EE82E))
-                    Text(
-                        text = "Active Tamper-Proof Protection",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFA6F750)
-                    )
-                }
-                Text(
-                    text = "• SHA-256 Checksum Signature: All currency and progression data are cryptographically signed. External XML or root modifications are automatically detected and self-healed.\n" +
-                            "• Anti-Clock Manipulation: Dual-clock synchronization blocks device clock-skipping for free spins.\n" +
-                            "• ADB Backup Extraction Shield: Backup extraction is disabled (allowBackup=false) to prevent save file hacking.\n" +
-                            "• Bounds & Overflow Defense: Currency values and scores are strictly sanitized against memory injection.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFF5EEFF),
-                    lineHeight = 16.sp
-                )
-            }
-        }
-
-        // Release / Export Guide Card
-        SettingCard(title = "GOOGLE PLAY STORE PUBLISHING GUIDE") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Ready to upload your game to Google Play Console:",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-                Text(
-                    text = "1. Click Settings / Export in the AI Studio menu.\n" +
-                            "2. Select 'Generate APK / AAB' (Android App Bundle).\n" +
-                            "3. Upload the resulting .aab file directly to your Google Play Console Production or Closed Testing track.\n" +
-                            "4. In the Data Safety form on Google Play Console, select 'No data collected' for instant approval!",
-                    fontSize = 11.sp,
-                    color = Color(0xFFCDB8EC),
-                    lineHeight = 16.sp
-                )
-
-                val context = LocalContext.current
-                Button(
-                    onClick = {
-                        try {
-                            val intent = android.content.Intent(
-                                android.content.Intent.ACTION_VIEW,
-                                android.net.Uri.parse("https://policies.google.com/privacy")
-                            )
-                            context.startActivity(intent)
-                        } catch (e: Exception) {
-                            // Safely catch if no browser installed
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2A1450)),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("view_privacy_web_btn")
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    ToyIcon(glyph = ToyGlyph.WARNING, size = 36.dp, tint = ToyBerryTop)
                     Text(
-                        text = "View Google Privacy Policies & Guidelines",
-                        fontSize = 12.sp,
-                        color = Color(0xFFA6F750),
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun DataManagementSection(
-    onRequestReset: () -> Unit
-) {
-    val scrollState = rememberScrollState()
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scrollState)
-            .padding(vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
-    ) {
-        // Pass 5 (audit §2.4): the developer AdMob diagnostics panel (live
-        // status strings, test-ad buttons, test-fallback note) was removed —
-        // it must never ship to players.
-        SettingCard(title = "SAVE DATA STATUS") {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "All game records, unlocks, and currencies are automatically saved on device via SharedPreferences.",
-                    fontSize = 12.sp,
-                    color = Color(0xFFCDB8EC)
-                )
-                Text(
-                    text = "Status: Clean & Synchronized ✓",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF7EE82E)
-                )
-            }
-        }
-
-        SettingCard(title = "DANGER ZONE") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Permanently reset all campaign stars, hammer weapons, frames, blades, coins, and high scores back to factory default.",
-                    fontSize = 11.sp,
-                    color = Color(0xFFE8DFFB)
-                )
-                Button(
-                    onClick = onRequestReset,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFF5252)),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("open_reset_dialog_button")
-                ) {
-                    Text(
-                        text = "RESET ALL GAME PROGRESS",
-                        fontWeight = FontWeight.Black,
+                        text = "This permanently resets all stages, stars, coins, gems, boosters, skills, and cosmetics back to a fresh start.",
+                        fontFamily = NunitoFontFamily,
                         fontSize = 13.sp,
-                        color = Color.White
+                        fontWeight = FontWeight.Bold,
+                        color = CreamText,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 18.sp
                     )
                 }
             }
@@ -1265,27 +585,56 @@ private fun DataManagementSection(
 }
 
 @Composable
-private fun SettingCard(
+private fun SettingsToggleRow(
+    glyph: ToyGlyph,
+    glyphTint: Color,
     title: String,
-    content: @Composable () -> Unit
+    subtitle: String,
+    checked: Boolean,
+    switchTestTag: String,
+    onCheckedChange: (Boolean) -> Unit
 ) {
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .shadow(2.dp, RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp))
-            .background(Color(0xFF3D165C))
-            .border(1.5.dp, Color(0xFF7A3EAE), RoundedCornerShape(16.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+            .background(ToyVioletPanelDark.copy(alpha = 0.85f))
+            .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Black,
-            color = Color(0xFFA6F750),
-            letterSpacing = 1.sp
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f).padding(end = 8.dp)
+        ) {
+            ToyIcon(glyph = glyph, size = 20.dp, tint = glyphTint)
+            Column {
+                Text(
+                    text = title,
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = CreamText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = subtitle,
+                    fontFamily = NunitoFontFamily,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = CreamTextMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        ToySwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            modifier = Modifier.testTag(switchTestTag)
         )
-        content()
     }
 }

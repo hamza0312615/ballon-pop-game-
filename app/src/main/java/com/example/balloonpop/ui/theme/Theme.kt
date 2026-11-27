@@ -12,16 +12,16 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val DarkColorScheme = darkColorScheme(
-    primary = CoralPrimary,
+    primary = ToyOrangeTop,
     secondary = GoldCoin,
-    tertiary = NeonCyan,
-    background = CosmosNavyDeep,
-    surface = SurfaceCard,
+    tertiary = ToyCyanTop,
+    background = StageMagentaDeep,
+    surface = ToyVioletPanel,
     onPrimary = Color.White,
     onSecondary = Color.Black,
-    onTertiary = Color.Black,
-    onBackground = TextWhite,
-    onSurface = TextWhite
+    onTertiary = Color.White,
+    onBackground = CreamText,
+    onSurface = CreamText
 )
 
 @Composable

@@ -672,7 +672,7 @@ fun LevelTransitionPortal(
                 text = "Tap anywhere to skip countdown ▶",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFCDB8EC)
+                color = com.example.balloonpop.ui.theme.CreamTextMuted
             )
         }
     }
@@ -682,7 +682,7 @@ fun LevelTransitionPortal(
 private fun GoalBadge(icon: ToyGlyph, label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         ToyIcon(glyph = icon, size = 20.dp, tint = Color(0xFFFFC531))
-        Text(text = label, fontSize = 10.sp, color = Color(0xFFCDB8EC), fontWeight = FontWeight.Bold)
+        Text(text = label, fontSize = 10.sp, color = com.example.balloonpop.ui.theme.CreamTextMuted, fontWeight = FontWeight.Bold)
         Text(text = value, fontSize = 12.sp, color = Color.White, fontWeight = FontWeight.Black)
     }
 }

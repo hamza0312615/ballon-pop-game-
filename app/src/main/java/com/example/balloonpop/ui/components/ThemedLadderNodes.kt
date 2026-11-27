@@ -188,29 +188,39 @@ fun ThemedLadderTileNode(
             )
         }
 
-        // Boss crown badge on the orb's top-right shoulder.
+        // Boss crown badge (stage % 10 == 0)
         if (isBoss) {
-            ToyIcon(
+            NodeCornerBadge(
                 glyph = ToyGlyph.CROWN,
-                size = 16.dp,
-                tint = Color(0xFFFFC531),
+                tint = ToyGold,
+                bgColor = Color(0xFF55277D),
                 modifier = Modifier
                     .align(Alignment.Center)
-                    .offset(x = 27.dp, y = (-27).dp)
+                    .offset(x = 26.dp, y = (-26).dp)
             )
-        }
-
-        // Milestone marker: tiny gold dot on the orb's top-left shoulder.
-        if (isMilestone && !isBoss) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .offset(x = (-27).dp, y = (-27).dp)
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(DesignTokens.StarGoldFilled)
-                    .border(1.dp, Color.White, CircleShape)
-            )
+        } else {
+            // Objective glyph badge on zone stage 4 (palette), 5 (target), 7 (bomb)
+            val zonePos = ((stageNumber - 1) % 10) + 1
+            val objectiveGlyph = when (zonePos) {
+                4 -> ToyGlyph.PALETTE
+                5 -> ToyGlyph.TARGET
+                7 -> ToyGlyph.BOMB
+                else -> null
+            }
+            if (objectiveGlyph != null) {
+                NodeCornerBadge(
+                    glyph = objectiveGlyph,
+                    tint = when (zonePos) {
+                        4 -> Color(0xFFFF8FAB)
+                        5 -> ToyGold
+                        else -> Color(0xFFFF4D6D)
+                    },
+                    bgColor = Color(0xFF3D165C),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = 26.dp, y = (-26).dp)
+                )
+            }
         }
 
         // --- Beneath the orb: earned stars (cleared) or number pill (locked) ---
@@ -242,32 +252,43 @@ fun ThemedLadderTileNode(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = 12.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xB30B101A))
-                    .border(1.dp, Color(0x33475569), RoundedCornerShape(10.dp))
+                    .background(Color(0xCC3D165C))
+                    .border(1.dp, Color(0x887A3EAE), RoundedCornerShape(10.dp))
                     .padding(horizontal = 7.dp, vertical = 1.5.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
                     text = "$stageNumber",
+                    fontFamily = Baloo2FontFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFCDB8EC)
+                    color = Color(0xFFFFF9F0).copy(alpha = 0.8f)
                 )
             }
         }
     }
 }
 
-/**
- * Current (next-to-play) stage node — same unified slot as [ThemedLadderTileNode],
- * but enlarged and highlighted:
- * - 68dp coral orb (DesignTokens.CtaGradient) with the stage number, ringed by two
- *   expanding pulse halos driven by [beaconPulse].
- * - The Popster mascot ([MascotCharacter], the same component used on Home) sits on
- *   top of the orb, bobbing with [mascotBob].
- * - A coral "NOW" pill beneath the orb; earned stars (if replaying) are not shown,
- *   matching the previous hero node's behaviour.
- */
+@Composable
+private fun NodeCornerBadge(
+    glyph: ToyGlyph,
+    tint: Color,
+    bgColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(bgColor)
+            .border(1.5.dp, Color.White.copy(alpha = 0.85f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        ToyIcon(glyph = glyph, size = 13.dp, tint = tint)
+    }
+}
+
 @Composable
 fun ThemedLadderActiveHeroNode(
     theme: ZoneVisualTheme,
@@ -300,12 +321,6 @@ fun ThemedLadderActiveHeroNode(
             .testTag("active_hero_level_tile"),
         contentAlignment = Alignment.Center
     ) {
-        // Pass 19: breathing gold halo hugging the orb — a soft radial
-        // glow that gently swells (scale) and fades (alpha) on the map's
-        // shared ambient clock ([haloBreath] is a 0..1 Reverse phase from
-        // CampaignScreen's infinite transition). Deliberately slow and
-        // shallow: alive, never flashing. The brush is a fixed gradient,
-        // remembered once per node.
         val haloBrush = remember {
             Brush.radialGradient(
                 listOf(ToyGold.copy(alpha = 0.42f), ToyGold.copy(alpha = 0f))
@@ -319,7 +334,6 @@ fun ThemedLadderActiveHeroNode(
                 .background(haloBrush, CircleShape)
         )
 
-        // Expanding pulse RINGS in Toy Gold
         Box(
             modifier = Modifier
                 .size(88.dp)
@@ -335,7 +349,6 @@ fun ThemedLadderActiveHeroNode(
                 .border(2.dp, ToyGold.copy(alpha = 0.40f), CircleShape)
         )
 
-        // --- Enlarged current-stage orb (Hero Lime / Gold Medallion) ---
         Box(
             modifier = Modifier
                 .size(MapHeroOrbSize)
@@ -375,12 +388,11 @@ fun ThemedLadderActiveHeroNode(
                 fontFamily = Baloo2FontFamily,
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Black,
-                color = Color.White,
+                color = Color(0xFF153B00),
                 textAlign = TextAlign.Center
             )
         }
 
-        // Balloon knot: a small tied diamond at the orb's base
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -392,19 +404,39 @@ fun ThemedLadderActiveHeroNode(
                 .border(1.dp, Color.White.copy(alpha = 0.7f), RoundedCornerShape(3.dp))
         )
 
-        // Boss crown badge.
         if (isBoss) {
-            ToyIcon(
+            NodeCornerBadge(
                 glyph = ToyGlyph.CROWN,
-                size = 17.dp,
-                tint = Color(0xFFFFC531),
+                tint = ToyGold,
+                bgColor = Color(0xFF55277D),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .offset(x = 30.dp, y = (-30).dp)
             )
+        } else {
+            val zonePos = ((stageNumber - 1) % 10) + 1
+            val objectiveGlyph = when (zonePos) {
+                4 -> ToyGlyph.PALETTE
+                5 -> ToyGlyph.TARGET
+                7 -> ToyGlyph.BOMB
+                else -> null
+            }
+            if (objectiveGlyph != null) {
+                NodeCornerBadge(
+                    glyph = objectiveGlyph,
+                    tint = when (zonePos) {
+                        4 -> Color(0xFFFF8FAB)
+                        5 -> ToyGold
+                        else -> Color(0xFFFF4D6D)
+                    },
+                    bgColor = Color(0xFF3D165C),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .offset(x = 30.dp, y = (-30).dp)
+                )
+            }
         }
 
-        // Popster mascot standing on the current orb (same component as Home screen).
         MascotCharacter(
             mood = MascotMood.JOYFUL,
             size = 44.dp,
@@ -414,7 +446,6 @@ fun ThemedLadderActiveHeroNode(
                 .offset(y = mascotBob.dp)
         )
 
-        // "NOW" pill beneath the orb.
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -428,9 +459,10 @@ fun ThemedLadderActiveHeroNode(
         ) {
             Text(
                 text = "NOW",
+                fontFamily = Baloo2FontFamily,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Black,
-                color = Color.White,
+                color = Color(0xFF153B00),
                 letterSpacing = 0.5.sp
             )
         }

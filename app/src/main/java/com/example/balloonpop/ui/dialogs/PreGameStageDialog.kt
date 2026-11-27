@@ -1,24 +1,39 @@
 package com.example.balloonpop.ui.dialogs
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -26,34 +41,46 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.balloonpop.ui.theme.StoryGold
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AvTimer
-import androidx.compose.material.icons.filled.GpsFixed
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.window.Dialog
-import com.example.balloonpop.ui.components.ShopItemArt
 import com.example.balloonpop.model.GameConstants
+import com.example.balloonpop.model.StageObjectiveType
 import com.example.balloonpop.model.StageRecipes
+import com.example.balloonpop.ui.components.JewelButton
+import com.example.balloonpop.ui.components.JewelButtonStyle
+import com.example.balloonpop.ui.components.ShopItemArt
+import com.example.balloonpop.ui.components.ToyGlyph
+import com.example.balloonpop.ui.components.ToyIcon
+import com.example.balloonpop.ui.components.ToyPanelDialog
+import com.example.balloonpop.ui.components.ToyPanelInsetGradient
+import com.example.balloonpop.ui.components.objectiveSentence
 import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.DesignTokens
+import com.example.balloonpop.ui.theme.HeroLimeBottom
+import com.example.balloonpop.ui.theme.HeroLimeTop
 import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyGold
+import com.example.balloonpop.ui.theme.ToyOrangeBottom
+import com.example.balloonpop.ui.theme.ToyOrangeTop
+import com.example.balloonpop.ui.theme.ToyVioletPanel
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
+import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Stage Intro Card.
- * Exact match to Image 2:
- * - STAGE {level} in bold white Baloo 2
- * - {zoneName} in soft candy pink
- * - 3 Gold Outline Stars
- * - 3 Stat Tiles: TARGET {pops} pops, TIME {timeLimit}s, MAX MISS {maxMisses}
- * - "CHOOSE BOOSTERS"
- * - 3 Round Booster Orbs (+15s Time, Freeze, Rainbow)
- * - Juicy 3D Golden PLAY Button
+ * Pass 32 (Step 4) — PreGame Stage Dialog on the unified Violet Toy Panel skin.
+ * Order:
+ * 1. Ribbon "STAGE {n}" + zone subtitle
+ * 2. GOAL BANNER pill (ObjectiveSentence, Baloo Bold 18sp + streak line when >= 2)
+ * 3. Earned stars + per-star score thresholds caption
+ * 4. Stat chips (clock/time, misses, target score) as plum pills
+ * 5. Booster select tray + explainer line
+ * 6. Zone Chest progress line
+ * 7. Lime START hero + PLUM MAP button + standard close X
  */
 @Composable
 fun PreGameStageDialog(
@@ -64,21 +91,27 @@ fun PreGameStageDialog(
     timeLimit: Int = 15,
     maxMissesAllowed: Int = 4,
     userCoins: Int,
-    // Pass 8: persisted campaign win streak — at 2+ the intro announces
-    // the +5s streak fuel this stage is about to receive.
     winStreak: Int = 0,
+    zoneStars: Int = 0,
     onStartLevel: (selectedBoosters: Set<String>) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenMap: (() -> Unit)? = null
 ) {
     var selectedBoosters by remember { mutableStateOf(setOf<String>()) }
 
-    // Dynamic Zone derivation: 100% accurate for stages 1 to 200
     val currentZone = remember(level) {
         GameConstants.WORLD_ZONES.find { level in it.startLevel..it.endLevel }
     }
     val currentZoneName = currentZone?.name ?: "Twilight Grove"
+    val recipe = remember(level) {
+        if (level > 0) StageRecipes.getRecipe(level) else null
+    }
+    val goalSentence = remember(recipe, targetPops) {
+        recipe?.let { objectiveSentence(it) } ?: "Pop $targetPops balloons"
+    }
+    val threeStarScore = remember(targetScore) { (targetScore * 1.3).toInt() }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "play_pulse_intro")
+    val infiniteTransition = rememberInfiniteTransition(label = "pregame_hero_pulse")
     val playPulse by infiniteTransition.animateFloat(
         initialValue = 1.0f,
         targetValue = 1.035f,
@@ -86,462 +119,397 @@ fun PreGameStageDialog(
             animation = tween(1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "play_pulse"
+        label = "pregame_play_pulse"
     )
 
-    Dialog(onDismissRequest = onClose) {
-        Box(
-            modifier = Modifier
-                // Pass 20: 92% of the dialog width with a 420.dp cap —
-                // consistent with every other large dialog in the game.
-                .fillMaxWidth(0.92f)
-                .widthIn(max = 420.dp)
-                .shadow(28.dp, RoundedCornerShape(26.dp), spotColor = Color(0x66FFD700))
-                .clip(RoundedCornerShape(26.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(0xF0120B22),
-                            Color(0xF2180F30),
-                            Color(0xF50E071A)
-                        )
-                    )
-                )
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.verticalGradient(
-                        listOf(
-                            Color(0x88FFD54F),
-                            Color(0x33F59E0B),
-                            Color(0x22FFFFFF)
-                        )
-                    ),
-                    shape = RoundedCornerShape(26.dp)
-                )
-                .padding(horizontal = 20.dp, vertical = 24.dp)
-                .testTag("stage_intro_dialog")
-        ) {
-            // Pass 20: explicit close (X) in the top-right corner — before
-            // this, only tapping the scrim dismissed the card, which
-            // players read as "no way out".
-            Box(
+    ToyPanelDialog(
+        onDismiss = onClose,
+        ribbonText = "STAGE $level",
+        subtitle = currentZoneName,
+        closeTestTag = "pregame_close_button",
+        dialogTestTag = "stage_intro_dialog",
+        heroSlot = {
+            JewelButton(
+                text = "START",
+                onClick = { onStartLevel(selectedBoosters) },
+                style = JewelButtonStyle.SUNSET,
+                minHeight = 56.dp,
+                testTag = "pregame_play_button",
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .offset(x = 8.dp, y = (-12).dp)
-                    .size(32.dp)
-                    .shadow(4.dp, CircleShape)
-                    .clip(CircleShape)
-                    .background(Color(0xFF2A1450))
-                    .border(1.5.dp, Color(0xFFFFD54F), CircleShape)
-                    .clickable { onClose() }
-                    .testTag("pregame_close_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "✕",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White
+                    .fillMaxWidth()
+                    .scale(playPulse)
+            )
+        },
+        secondaryRowSlot = if (onOpenMap != null) {
+            {
+                JewelButton(
+                    text = "MAP",
+                    onClick = onOpenMap,
+                    style = JewelButtonStyle.PLUM,
+                    minHeight = 46.dp,
+                    testTag = "pregame_map_button",
+                    modifier = Modifier.fillMaxWidth(),
+                    leading = {
+                        ToyIcon(glyph = ToyGlyph.MAP, size = 18.dp, tint = Color.White)
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                 )
             }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                // Header: STAGE {level} OF 200 & {zoneName}
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "STAGE $level OF 200",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 30.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color.White,
-                        letterSpacing = 1.2.sp
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = currentZoneName.uppercase(),
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFFF85A2),
-                        letterSpacing = 0.8.sp
-                    )
-                }
-
-                // 3 Outlined / Filled Stars Row
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    repeat(3) { idx ->
-                        val isFilled = idx < starsEarned
-                        Canvas(modifier = Modifier.size(38.dp)) {
-                            val cx = size.width / 2f
-                            val cy = size.height / 2f
-                            val outerR = size.width * 0.46f
-                            val innerR = outerR * 0.45f
-                            val starPath = Path()
-                            for (i in 0 until 10) {
-                                val r = if (i % 2 == 0) outerR else innerR
-                                val angle = (i * 36 - 90) * (Math.PI / 180.0)
-                                val x = cx + (r * cos(angle)).toFloat()
-                                val y = cy + (r * sin(angle)).toFloat()
-                                if (i == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
-                            }
-                            starPath.close()
-
-                            if (isFilled) {
-                                drawPath(
-                                    path = starPath,
-                                    brush = Brush.verticalGradient(
-                                        listOf(Color(0xFFFFEA00), Color(0xFFF59E0B))
-                                    )
-                                )
-                            }
-                            drawPath(
-                                path = starPath,
-                                color = Color(0xFFFFD54F),
-                                style = Stroke(width = 2.5f)
-                            )
-                        }
-                    }
-                }
-
-                // Pass 8 & 9: intro info lines — Stage Objective Variety banner,
-                // HARD tag for the zone's spike stage (position 9), win-streak fuel
-                // announcement, and the one-line coach text on debut stage.
-                val recipe = remember(level) { if (level > 0) StageRecipes.getRecipe(level) else null }
-                val coachLine = remember(level) { StageRecipes.coachLineFor(level) }
-                val objectiveLine = remember(recipe) { recipe?.let { StageRecipes.objectiveIntroLineFor(it) } }
-                if (StageRecipes.isHardStage(level) || winStreak >= 2 || coachLine != null || objectiveLine != null) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        if (objectiveLine != null) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF261938))
-                                    .border(1.dp, StoryGold, RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = objectiveLine,
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFFFFD166),
-                                    textAlign = TextAlign.Center
-                                )
-                            }
-                        }
-                        if (StageRecipes.isHardStage(level)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF7F1D1D))
-                                    .border(1.dp, Color(0xFFFF5252), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 10.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "⚠ HARD STAGE",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color(0xFFFFB3B3),
-                                    letterSpacing = 0.8.sp
-                                )
-                            }
-                        }
-                        if (winStreak >= 2) {
-                            Text(
-                                text = "Win streak x$winStreak: +5s bonus!",
-                                fontFamily = NunitoFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFFC93C),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                        if (coachLine != null) {
-                            Text(
-                                text = coachLine,
-                                fontFamily = NunitoFontFamily,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF7ED3FC),
-                                textAlign = TextAlign.Center
-                            )
-                        }
-                    }
-                }
-
-                // 3 Stat Boxes Row (Target, Time, Max Miss)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Box 1: TARGET
-                    IntroStatBox(
-                        iconVector = Icons.Default.GpsFixed,
-                        iconColor = Color(0xFFFF5252),
-                        label = "TARGET",
-                        value = "$targetPops pops",
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // Box 2: TIME
-                    IntroStatBox(
-                        iconVector = Icons.Default.AvTimer,
-                        iconColor = Color(0xFFA6F750),
-                        label = "TIME",
-                        value = "${timeLimit}s",
-                        modifier = Modifier.weight(1f)
-                    )
-
-                    // Box 3: MAX MISS
-                    IntroStatBox(
-                        iconVector = Icons.Default.Warning,
-                        iconColor = Color(0xFFFFC531),
-                        label = "MAX MISS",
-                        value = "$maxMissesAllowed",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Choose Boosters Section
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "CHOOSE BOOSTERS",
-                        fontFamily = Baloo2FontFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xCCFFFFFF),
-                        letterSpacing = 1.sp
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        IntroBoosterOrb(
-                            boosterId = "booster_freeze",
-                            label = "+15s Time",
-                            gradient = listOf(Color(0xFFA6F750), Color(0xFF63C70A)),
-                            glowColor = Color(0xFFA6F750),
-                            isSelected = selectedBoosters.contains("booster_time"),
-                            onClick = {
-                                selectedBoosters = if (selectedBoosters.contains("booster_time")) {
-                                    selectedBoosters - "booster_time"
-                                } else {
-                                    selectedBoosters + "booster_time"
-                                }
-                            }
-                        )
-
-                        IntroBoosterOrb(
-                            boosterId = "booster_freeze",
-                            label = "Freeze",
-                            gradient = listOf(Color(0xFF2DD4BF), Color(0xFF0D9488)),
-                            glowColor = Color(0xFF2DD4BF),
-                            isSelected = selectedBoosters.contains("booster_freeze"),
-                            onClick = {
-                                selectedBoosters = if (selectedBoosters.contains("booster_freeze")) {
-                                    selectedBoosters - "booster_freeze"
-                                } else {
-                                    selectedBoosters + "booster_freeze"
-                                }
-                            }
-                        )
-
-                        IntroBoosterOrb(
-                            boosterId = "booster_color_bomb",
-                            label = "Rainbow",
-                            gradient = listOf(Color(0xFFFF5D8F), Color(0xFFC084FC), Color(0xFFFFC531)),
-                            glowColor = Color(0xFFFF5D8F),
-                            isSelected = selectedBoosters.contains("booster_rainbow"),
-                            onClick = {
-                                selectedBoosters = if (selectedBoosters.contains("booster_rainbow")) {
-                                    selectedBoosters - "booster_rainbow"
-                                } else {
-                                    selectedBoosters + "booster_rainbow"
-                                }
-                            }
-                        )
-                    }
-                }
-
-                // Primary Golden PLAY Button
-                val playInteraction = remember { MutableInteractionSource() }
-                val isPlayPressed by playInteraction.collectIsPressedAsState()
-                val playScale by animateFloatAsState(
-                    targetValue = if (isPlayPressed) 0.95f else 1.0f,
-                    label = "play_press"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(58.dp)
-                        .scale(playPulse * playScale)
-                        .shadow(16.dp, RoundedCornerShape(20.dp), spotColor = Color(0xFFFFC93C))
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    Color(0xFFFFE082),
-                                    Color(0xFFFFC93C),
-                                    Color(0xFFF59E0B),
-                                    Color(0xFFD97706)
-                                )
-                            )
-                        )
-                        .border(
-                            2.dp,
-                            Brush.verticalGradient(listOf(Color.White, Color(0xFFFFE082), Color(0xFFB45309))),
-                            RoundedCornerShape(20.dp)
-                        )
-                        .clickable(
-                            interactionSource = playInteraction,
-                            indication = null
-                        ) {
-                            onStartLevel(selectedBoosters)
-                        }
-                        .testTag("pregame_play_button"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    // Top Crescent Shine
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth(0.85f)
-                            .height(18.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x80FFFFFF), Color(0x00FFFFFF))
-                                )
-                            )
-                    )
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "▶",
-                            fontSize = 20.sp,
-                            color = Color(0xFF5B2E00)
-                        )
-                        Text(
-                            text = "PLAY",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Black,
-                            color = Color(0xFF5B2E00),
-                            letterSpacing = 1.sp
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun IntroStatBox(
-    iconVector: ImageVector,
-    iconColor: Color,
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0x441F1A3A))
-            .border(1.dp, Color(0x44FFD700), RoundedCornerShape(14.dp))
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        contentAlignment = Alignment.Center
+        } else null
     ) {
+        // 1. GOAL BANNER (full-width pill, Baloo Bold 18sp)
         Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(ToyPanelInsetGradient)
+                .border(1.5.dp, ToyGold.copy(alpha = 0.75f), RoundedCornerShape(18.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                horizontalArrangement = Arrangement.Center
             ) {
-                Icon(
-                    imageVector = iconVector,
-                    contentDescription = label,
-                    tint = iconColor,
-                    modifier = Modifier.size(13.dp)
-                )
+                if (recipe?.objectiveType == StageObjectiveType.COLOUR_FOCUS) {
+                    recipe.focusColors.forEach { color ->
+                        Box(
+                            modifier = Modifier
+                                .size(14.dp)
+                                .clip(CircleShape)
+                                .background(color)
+                                .border(1.5.dp, Color.White, CircleShape)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                    }
+                } else {
+                    val goalGlyph = when {
+                        level % 10 == 0 -> ToyGlyph.CROWN
+                        recipe?.objectiveType == StageObjectiveType.BOMB_SURVIVAL -> ToyGlyph.BOMB
+                        recipe?.objectiveType == StageObjectiveType.NO_MISS_BONUS -> ToyGlyph.TARGET
+                        else -> ToyGlyph.BALLOON
+                    }
+                    ToyIcon(glyph = goalGlyph, size = 20.dp, tint = ToyGold)
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
                 Text(
-                    text = label,
-                    fontFamily = NunitoFontFamily,
-                    fontSize = 10.sp,
+                    text = goalSentence,
+                    fontFamily = Baloo2FontFamily,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xAAFFFFFF)
+                    fontSize = 18.sp,
+                    lineHeight = 22.sp,
+                    color = CreamText,
+                    textAlign = TextAlign.Center
                 )
             }
+
+            if (winStreak >= 2) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(DesignTokens.ShapePill)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(Color(0xFFFF8FAB), Color(0xFFF43F5E))
+                            )
+                        )
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ToyIcon(glyph = ToyGlyph.FLAME, size = 14.dp, tint = Color(0xFFFFF59D))
+                    Text(
+                        text = "Win streak x$winStreak: +5s on the clock!",
+                        fontFamily = Baloo2FontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 12.sp,
+                        color = Color.White
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 2. Earned Stars + per-star score thresholds caption
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            for (i in 1..3) {
+                PreGameStarBadge(
+                    earned = i <= starsEarned,
+                    size = if (i == 2) 34.dp else 28.dp
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = "1 Star: Clear  •  2 Stars: ${String.format("%,d", targetScore)}  •  3 Stars: ${String.format("%,d", threeStarScore)}",
+            fontFamily = NunitoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = CreamText.copy(alpha = 0.82f),
+            textAlign = TextAlign.Center
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 3. Stat Chips as Plum Pills
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            PreGameStatPill(
+                glyph = ToyGlyph.CLOCK,
+                label = "TIME",
+                value = "${timeLimit}s",
+                modifier = Modifier.weight(1f)
+            )
+            PreGameStatPill(
+                glyph = ToyGlyph.WARNING,
+                label = "MAX MISS",
+                value = "$maxMissesAllowed",
+                modifier = Modifier.weight(1f)
+            )
+            PreGameStatPill(
+                glyph = ToyGlyph.STAR,
+                label = "SCORE",
+                value = String.format("%,d", targetScore),
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // 4. Booster Select Tray
+        Text(
+            text = "Pick boosters to start with - or save them for later.",
+            fontFamily = NunitoFontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = CreamText.copy(alpha = 0.88f),
+            textAlign = TextAlign.Center
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PreGameBoosterOrb(
+                id = "booster_time",
+                label = "+15s Time",
+                artType = "clock",
+                accent = ToyOrangeTop,
+                selected = selectedBoosters.contains("booster_time"),
+                onToggle = {
+                    selectedBoosters = if (selectedBoosters.contains("booster_time")) {
+                        selectedBoosters - "booster_time"
+                    } else {
+                        selectedBoosters + "booster_time"
+                    }
+                }
+            )
+            PreGameBoosterOrb(
+                id = "booster_freeze",
+                label = "Freeze",
+                artType = "booster_freeze",
+                accent = Color(0xFF38BDF8),
+                selected = selectedBoosters.contains("booster_freeze"),
+                onToggle = {
+                    selectedBoosters = if (selectedBoosters.contains("booster_freeze")) {
+                        selectedBoosters - "booster_freeze"
+                    } else {
+                        selectedBoosters + "booster_freeze"
+                    }
+                }
+            )
+            PreGameBoosterOrb(
+                id = "booster_rainbow",
+                label = "Rainbow",
+                artType = "booster_color_bomb",
+                accent = HeroLimeTop,
+                selected = selectedBoosters.contains("booster_rainbow"),
+                onToggle = {
+                    selectedBoosters = if (selectedBoosters.contains("booster_rainbow")) {
+                        selectedBoosters - "booster_rainbow"
+                    } else {
+                        selectedBoosters + "booster_rainbow"
+                    }
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 5. Zone Chest progress line
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(ToyVioletPanelDark.copy(alpha = 0.7f))
+                .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            ToyIcon(glyph = ToyGlyph.CHEST, size = 16.dp, tint = ToyGold)
+            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = value,
-                fontFamily = Baloo2FontFamily,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
+                text = "Zone Chest: $zoneStars / 30 stars in $currentZoneName",
+                fontFamily = NunitoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 11.sp,
+                color = CreamText.copy(alpha = 0.9f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
 
 @Composable
-private fun IntroBoosterOrb(
-    boosterId: String,
+private fun PreGameStatPill(
+    glyph: ToyGlyph,
     label: String,
-    gradient: List<Color>,
-    glowColor: Color,
-    isSelected: Boolean,
-    onClick: () -> Unit
+    value: String,
+    modifier: Modifier = Modifier
 ) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = Modifier.clickable { onClick() }
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(ToyPanelInsetGradient)
+            .border(1.2.dp, ToyVioletPanelLight.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
+            .padding(vertical = 7.dp, horizontal = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Box(
-            modifier = Modifier
-                .size(54.dp)
-                .shadow(if (isSelected) 12.dp else 4.dp, CircleShape, spotColor = glowColor)
-                .clip(CircleShape)
-                .background(Brush.radialGradient(gradient))
-                .border(
-                    width = if (isSelected) 2.5.dp else 1.dp,
-                    color = if (isSelected) Color.White else Color(0x44FFFFFF),
-                    shape = CircleShape
-                ),
-            contentAlignment = Alignment.Center
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            ShopItemArt(itemId = boosterId, modifier = Modifier.size(30.dp))
+            ToyIcon(glyph = glyph, size = 14.dp, tint = ToyGold)
+            Text(
+                text = value,
+                fontFamily = Baloo2FontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 15.sp,
+                color = Color.White,
+                maxLines = 1
+            )
         }
         Text(
             text = label,
             fontFamily = NunitoFontFamily,
-            // Pass 20: booster labels slightly larger (11 -> 12sp)
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (isSelected) Color(0xFFFFD54F) else Color(0xFFF5EEFF)
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 9.sp,
+            color = CreamText.copy(alpha = 0.72f),
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun PreGameBoosterOrb(
+    id: String,
+    label: String,
+    artType: String,
+    accent: Color,
+    selected: Boolean,
+    onToggle: () -> Unit
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onToggle
+            )
+            .testTag("pregame_$id")
+    ) {
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(
+                        if (selected) listOf(HeroLimeTop, HeroLimeBottom)
+                        else listOf(ToyVioletPanelLight, ToyVioletPanelDark)
+                    )
+                )
+                .border(
+                    width = if (selected) 2.5.dp else 1.5.dp,
+                    color = if (selected) Color.White else accent.copy(alpha = 0.75f),
+                    shape = CircleShape
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            if (artType == "clock") {
+                ToyIcon(glyph = ToyGlyph.CLOCK, size = 26.dp, tint = Color.White)
+            } else {
+                ShopItemArt(
+                    type = artType,
+                    title = label,
+                    primaryColor = accent,
+                    modifier = Modifier.size(32.dp)
+                )
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(HeroLimeTop)
+                        .border(1.5.dp, Color.White, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    ToyIcon(glyph = ToyGlyph.CHECK_CIRCLE, size = 14.dp, tint = Color(0xFF153B00))
+                }
+            }
+        }
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            fontFamily = Baloo2FontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 11.sp,
+            color = if (selected) HeroLimeTop else CreamText,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun PreGameStarBadge(
+    earned: Boolean,
+    size: androidx.compose.ui.unit.Dp
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val cx = this.size.width / 2f
+        val cy = this.size.height / 2f
+        val outerR = this.size.minDimension * 0.48f
+        val innerR = outerR * 0.46f
+        val star = Path().apply {
+            for (i in 0 until 10) {
+                val angle = -PI / 2.0 + i * PI / 5.0
+                val r = if (i % 2 == 0) outerR else innerR
+                val x = cx + (r * cos(angle)).toFloat()
+                val y = cy + (r * sin(angle)).toFloat()
+                if (i == 0) moveTo(x, y) else lineTo(x, y)
+            }
+            close()
+        }
+        if (earned) {
+            drawPath(
+                star,
+                brush = Brush.verticalGradient(listOf(Color(0xFFFFF59D), ToyGold, ToyOrangeBottom))
+            )
+            drawPath(star, color = Color.White.copy(alpha = 0.85f), style = Stroke(width = 1.6.dp.toPx()))
+        } else {
+            drawPath(star, color = ToyVioletPanelDark)
+            drawPath(star, color = ToyGold.copy(alpha = 0.55f), style = Stroke(width = 1.8.dp.toPx()))
+        }
     }
 }

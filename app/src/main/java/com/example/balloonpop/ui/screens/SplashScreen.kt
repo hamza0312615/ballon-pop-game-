@@ -318,130 +318,83 @@ fun SplashScreen(
                 }
             }
 
-            // Bottom Group: Glossy Candy Progress Bar, Status Subtitle & Indicator Dots
+            // Bottom Group: Thin Gold Shimmer Loading Bar, Status Subtitle & v1.5 Caption
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 20.dp)
+                    .padding(bottom = 18.dp)
             ) {
-                // Rounded Candy Progress Capsule
+                // Thin Gold Shimmer Loading Bar
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(0.88f)
-                        .height(48.dp)
-                        .shadow(16.dp, RoundedCornerShape(24.dp), spotColor = Color(0xFF55277D))
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xE62A1450))
+                        .fillMaxWidth(0.76f)
+                        .height(10.dp)
+                        .shadow(10.dp, RoundedCornerShape(999.dp), spotColor = Color(0xFFFFC531))
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xCC2A1450))
                         .border(
-                            width = 2.dp,
-                            brush = Brush.verticalGradient(
-                                listOf(Color(0xFF7A3EAE), Color(0xFF55277D), Color(0xFF3D165C))
-                            ),
-                            shape = RoundedCornerShape(24.dp)
+                            width = 1.dp,
+                            color = Color(0x99FFC531),
+                            shape = RoundedCornerShape(999.dp)
                         )
-                        .padding(4.dp),
+                        .padding(1.5.dp),
                     contentAlignment = Alignment.CenterStart
                 ) {
-                    // Glowing Candy Fill
-                    val fillFraction = progress.coerceIn(0.06f, 1f)
+                    val fillFraction = progress.coerceIn(0.05f, 1f)
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(fraction = fillFraction)
-                            .clip(RoundedCornerShape(20.dp))
+                            .clip(RoundedCornerShape(999.dp))
                             .background(
                                 Brush.horizontalGradient(
                                     listOf(
-                                        Color(0xFFA6F750), // Hero lime
-                                        Color(0xFF7EE82E), // Parade green
-                                        Color(0xFF63C70A)  // Lime base
+                                        Color(0xFFFFE29A),
+                                        Color(0xFFFFC531),
+                                        Color(0xFFF97D0C)
                                     )
                                 )
                             )
                     ) {
-                        // Top Specular Highlight Sweep
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(16.dp)
-                                .background(
-                                    Brush.verticalGradient(
-                                        listOf(
-                                            Color.White.copy(alpha = 0.55f),
-                                            Color.Transparent
-                                        )
-                                    )
-                                )
-                        )
-
-                        // Traveling Shimmer Wave
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val waveX = size.width * shimmerOffset
                             drawRect(
                                 brush = Brush.horizontalGradient(
                                     colors = listOf(
                                         Color.Transparent,
-                                        Color.White.copy(alpha = 0.55f),
+                                        Color.White.copy(alpha = 0.75f),
                                         Color.Transparent
                                     ),
-                                    startX = waveX - 40f,
-                                    endX = waveX + 40f
+                                    startX = waveX - 36f,
+                                    endX = waveX + 36f
                                 )
                             )
                         }
                     }
-
-                    // Inside Text: LOADING XX%
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "LOADING ${(progress * 100).toInt()}%",
-                            fontFamily = Baloo2FontFamily,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            textAlign = TextAlign.Center
-                        )
-                    }
                 }
 
-                // Whimsical Status Subtitle
+                // Status Subtitle
                 Text(
                     text = tips[currentTipIndex],
                     fontFamily = NunitoFontFamily,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFFF5EEFF),
+                    color = Color(0xFFFFF7ED),
                     textAlign = TextAlign.Center
                 )
 
-                // 4 Animated Pagination / Loading Dots
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val activeDot = (currentTipIndex % 4)
-                    for (i in 0 until 4) {
-                        val isActive = (i == activeDot)
-                        Box(
-                            modifier = Modifier
-                                .size(if (isActive) 9.dp else 7.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (isActive) Color(0xFFFFC93C) else Color(0x667A3EAE)
-                                )
-                                .border(
-                                    width = 1.dp,
-                                    color = if (isActive) Color.White else Color.Transparent,
-                                    shape = CircleShape
-                                )
-                        )
-                    }
-                }
+                // Version Caption
+                Text(
+                    text = "v1.5",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFFFE29A).copy(alpha = 0.85f),
+                    letterSpacing = 1.sp,
+                    modifier = Modifier.testTag("splash_version_caption")
+                )
             }
         }
     }

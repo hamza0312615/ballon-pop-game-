@@ -43,6 +43,9 @@ import com.example.balloonpop.ui.theme.HeroLimeBottom
 import com.example.balloonpop.ui.theme.HeroLimeShelf
 import com.example.balloonpop.ui.theme.HeroLimeText
 import com.example.balloonpop.ui.theme.HeroLimeTop
+import com.example.balloonpop.ui.theme.ToyCyanBottom
+import com.example.balloonpop.ui.theme.ToyCyanShelf
+import com.example.balloonpop.ui.theme.ToyCyanTop
 import com.example.balloonpop.ui.theme.ToyOrangeBottom
 import com.example.balloonpop.ui.theme.ToyOrangeShelf
 import com.example.balloonpop.ui.theme.ToyOrangeTop
@@ -68,11 +71,13 @@ enum class JewelButtonStyle(
     // Toy Orange (Secondary actions & prizes)
     GOLD(ToyOrangeTop, ToyOrangeBottom, ToyOrangeShelf, Color.White),
     // Toy Cyan / Sky (Settings & info)
-    SKY(Color(0xFFA6F750), Color(0xFF63C70A), Color(0xFF0369A1), HeroLimeText),
+    SKY(ToyCyanTop, ToyCyanBottom, ToyCyanShelf, Color.White),
     // Toy Green
     MINT(Color(0xFF4ADE80), Color(0xFF16A34A), Color(0xFF15803D), Color.White),
     // Toy Red (Danger / retry / discount)
     BERRY(ToyRedTop, ToyRedBottom, ToyRedShelf, Color.White),
+    // Toy Pink (Lives / Daily / Streak)
+    PINK(Color(0xFFFF8FAB), Color(0xFFF43F5E), Color(0xFFBE123C), Color.White),
     // Toy Violet (Neutral dialog actions & map options)
     PLUM(Color(0xFF7E38B3), ToyVioletPanel, ToyVioletPanelDark, Color.White)
 }

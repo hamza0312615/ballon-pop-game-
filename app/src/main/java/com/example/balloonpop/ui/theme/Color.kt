@@ -132,3 +132,13 @@ val StoryBerry = ToyRedBottom
 val StoryBerryShelf = ToyRedShelf
 val PlumButton = ToyVioletPanel
 val PlumButtonShelf = ToyVioletPanelDark
+
+// Pass 32 Toybox semantic aliases
+val CreamTextMuted = Color(0xFFE7D8FA)
+val ToyGoldHighlight = Color(0xFFFFE29A)
+val ToyGoldTop = ToyGold
+val ToyLimeLight = HeroLimeTop
+val ToyLimeMid = Color(0xFF7EE82E)
+val ToyLimeShadow = HeroLimeBottom
+val ToyPinkTop = Color(0xFFFF8FAB)
+val ToyBerryTop = ToyRedTop

@@ -138,29 +138,8 @@ class MainActivity : ComponentActivity() {
                                 .fillMaxSize()
                                 .padding(horizontal = 6.dp)
                         ) {
-                            // Persistent Top Bar on non-gameplay, non-splash, and non-home screens.
-                            // Pass 20: SHOP is excluded too — the shop renders
-                            // its own live currency row (with its close
-                            // button), and showing this global bar above it
-                            // duplicated the balances on one screen.
-                            if (uiState.currentScreen != CurrentScreen.GAMEPLAY && uiState.currentScreen != CurrentScreen.HOME && uiState.currentScreen != CurrentScreen.CAMPAIGN_MAP && uiState.currentScreen != CurrentScreen.SPLASH && uiState.currentScreen != CurrentScreen.SHOP && uiState.currentScreen != CurrentScreen.DIAMOND_STORE) {
-                                TopBar(
-                                    coins = uiState.coins,
-                                    gems = uiState.gems,
-                                    lives = uiState.lives,
-                                    // Pass 18: the real lives cap is 3 (initGameSession
-                                    // and the HEART balloon both cap at 3) — the bar
-                                    // showed "3/5" from TopBar's old default of 5.
-                                    maxLives = 3,
-                                    onOpenShop = { viewModel.navigateTo(CurrentScreen.SHOP) },
-                                    onOpenSettings = { viewModel.openSettings() }
-                                )
-                            }
-
-                            // Active Screen Container — Pass 11: produced screen
-                            // transitions (crossfade + a whisper of scale on menu
-                            // screens, quick fade into/out of gameplay) instead of
-                            // the prototype hard cut.
+                            // Every Pass 32 screen renders its own unified TopBar/header on StageWorldBackdrop.
+                            // Active Screen Container — smooth crossfade transitions.
                             Box(modifier = Modifier.weight(1f)) {
                                 AnimatedContent(
                                     targetState = uiState.currentScreen,
@@ -192,13 +171,10 @@ class MainActivity : ComponentActivity() {
                                             }
                                         )
                                     }
-                                    CurrentScreen.HOME -> {
+                                    CurrentScreen.HOME, CurrentScreen.RANKS -> {
                                         val nextUnlockedLevel = ((uiState.completedLevels.keys.maxOrNull() ?: 0) + 1).coerceIn(1, 200)
                                         val currentZone = GameConstants.WORLD_ZONES.find { nextUnlockedLevel in it.startLevel..it.endLevel }
                                         val currentZoneName = currentZone?.name ?: "Twilight Grove"
-                                        // Pass 20: zone progress for the Home
-                                        // progress strip — read straight from
-                                        // the same completedLevels state.
                                         val currentZoneStars = if (currentZone != null) {
                                             (currentZone.startLevel..currentZone.endLevel).sumOf { uiState.completedLevels[it] ?: 0 }
                                         } else 0
@@ -209,13 +185,20 @@ class MainActivity : ComponentActivity() {
                                             currentLevel = nextUnlockedLevel,
                                             zoneName = currentZoneName,
                                             zoneStars = currentZoneStars,
+                                            winStreak = uiState.winStreak,
+                                            currentStageStarsEarned = uiState.completedLevels[nextUnlockedLevel] ?: 0,
+                                            dailyMissions = uiState.dailyMissions,
                                             onOpenCampaign = { viewModel.navigateTo(CurrentScreen.CAMPAIGN_MAP) },
+                                            onPlayCurrentStage = { levelNum, _ ->
+                                                viewModel.startLevelTransition(levelNum)
+                                                viewModel.navigateTo(CurrentScreen.GAMEPLAY)
+                                            },
                                             onOpenSkillVault = { viewModel.navigateTo(CurrentScreen.SKILL_VAULT) },
                                             onOpenEndless = { viewModel.navigateTo(CurrentScreen.ENDLESS_SELECT) },
-                                            onOpenDailySpin = { viewModel.navigateTo(CurrentScreen.DAILY_WHEEL) },
+                                            onOpenDailySpin = { viewModel.openDailySurface(1) },
+                                            onOpenDailyGifts = { viewModel.openDailySurface(0) },
                                             onOpenShop = { viewModel.navigateTo(CurrentScreen.SHOP) },
                                             onOpenQuests = { viewModel.navigateTo(CurrentScreen.QUESTS) },
-                                            onOpenRanks = { viewModel.navigateTo(CurrentScreen.RANKS) },
                                             onOpenSettings = { viewModel.openSettings() },
                                             onStartCustomChallenge = { time, pops, misses ->
                                                 viewModel.startCustomChallenge(time, pops, misses)
@@ -223,23 +206,35 @@ class MainActivity : ComponentActivity() {
                                             dailyTrackDay = uiState.dailyTrackDay,
                                             dailyTrackCanClaimToday = uiState.dailyTrackCanClaimToday,
                                             dailyTrackResetStreakNotice = uiState.dailyTrackResetStreakNotice,
-                                            onClaimDailyGift = { viewModel.claimDailyTrackGift() }
+                                            onClaimDailyGift = { viewModel.claimDailyTrackGift() },
+                                            activeCoachId = uiState.activeCoachId,
+                                            onCheckHomeCoaches = { viewModel.checkHomeCoachMarks() },
+                                            onDismissCoach = { viewModel.dismissCoach(it) }
                                         )
                                     }
                                     CurrentScreen.SKILL_VAULT -> {
                                         SkillVaultScreen(
                                             coins = uiState.coins,
                                             gems = uiState.gems,
+                                            lives = uiState.lives,
+                                            winStreak = uiState.winStreak,
                                             equippedSkillId = uiState.equippedSkillId,
                                             unlockedSkills = uiState.unlockedSkills,
                                             skillLevels = uiState.skillLevels,
                                             onEquipSkill = { skillId -> viewModel.equipSkill(skillId) },
                                             onUnlockSkill = { skill -> viewModel.unlockSkill(skill) },
                                             onUpgradeSkill = { skill -> viewModel.upgradeSkill(skill) },
+                                            onOpenShop = { viewModel.navigateTo(CurrentScreen.SHOP) },
+                                            onOpenSettings = { viewModel.openSettings() },
                                             onBack = { viewModel.navigateTo(CurrentScreen.HOME) }
                                         )
                                     }
                                     CurrentScreen.CAMPAIGN_MAP -> {
+                                        LaunchedEffect(uiState.completedLevels) {
+                                            if (uiState.completedLevels.values.sum() >= 5) {
+                                                viewModel.tryTriggerCoach("mapstars")
+                                            }
+                                        }
                                         CampaignScreen(
                                             completedLevels = uiState.completedLevels,
                                             claimedMilestoneChests = uiState.claimedMilestoneChests,
@@ -259,12 +254,14 @@ class MainActivity : ComponentActivity() {
                                                 viewModel.claimStarMilestone(milestone)
                                             },
                                             onOpenSkillVault = { viewModel.navigateTo(CurrentScreen.SKILL_VAULT) },
-                                            onOpenDailySpin = { viewModel.navigateTo(CurrentScreen.DAILY_WHEEL) },
+                                            onOpenDailySpin = { viewModel.openDailySurface(1) },
                                             onOpenShop = { viewModel.navigateTo(CurrentScreen.SHOP) },
                                             onOpenEndless = { viewModel.navigateTo(CurrentScreen.ENDLESS_SELECT) },
                                             onOpenQuests = { viewModel.navigateTo(CurrentScreen.QUESTS) },
                                             onOpenSettings = { viewModel.openSettings() },
-                                            onClose = { viewModel.navigateTo(CurrentScreen.HOME) }
+                                            onClose = { viewModel.navigateTo(CurrentScreen.HOME) },
+                                            activeCoachId = uiState.activeCoachId,
+                                            onDismissCoach = { viewModel.dismissCoach(it) }
                                         )
                                     }
                                     CurrentScreen.ENDLESS_SELECT -> {
@@ -273,6 +270,7 @@ class MainActivity : ComponentActivity() {
                                             lives = uiState.lives,
                                             coins = uiState.coins,
                                             gems = uiState.gems,
+                                            winStreak = uiState.winStreak,
                                             classicBest = viewModel.repository.getEndlessHighScore("CLASSIC"),
                                             timeRushBest = viewModel.repository.getEndlessHighScore("TIME_RUSH"),
                                             arcadeBest = viewModel.repository.getEndlessHighScore("ARCADE"),
@@ -280,6 +278,8 @@ class MainActivity : ComponentActivity() {
                                             onStartMode = { mode ->
                                                 viewModel.startEndlessMode(mode)
                                             },
+                                            onOpenShop = { viewModel.navigateTo(CurrentScreen.SHOP) },
+                                            onOpenSettings = { viewModel.openSettings() },
                                             onClose = { viewModel.navigateTo(CurrentScreen.HOME) }
                                         )
                                     }
@@ -287,6 +287,8 @@ class MainActivity : ComponentActivity() {
                                         ShopScreen(
                                             coins = uiState.coins,
                                             gems = uiState.gems,
+                                            lives = uiState.lives,
+                                            winStreak = uiState.winStreak,
                                             equippedHammerId = uiState.equippedHammerId,
                                             equippedFrameId = uiState.equippedFrameId,
                                             equippedBladeId = uiState.equippedBladeId,
@@ -300,6 +302,14 @@ class MainActivity : ComponentActivity() {
                                             unlockedFlames = uiState.unlockedFlames,
                                             unlockedThemes = uiState.unlockedThemes,
                                             boosterCounts = uiState.boosterCounts,
+                                            equippedSkillId = uiState.equippedSkillId,
+                                            unlockedSkills = uiState.unlockedSkills,
+                                            skillLevels = uiState.skillLevels,
+                                            onEquipSkill = { skillId -> viewModel.equipSkill(skillId) },
+                                            onUnlockSkill = { skill -> viewModel.unlockSkill(skill) },
+                                            onUpgradeSkill = { skill -> viewModel.upgradeSkill(skill) },
+                                            shopAdCoinsUsedToday = uiState.shopAdCoinsUsedToday,
+                                            initialTab = if (animatedScreen == CurrentScreen.DIAMOND_STORE) ShopTab.DIAMONDS else ShopTab.BOOSTERS,
                                             onBuyBooster = { boosterId, withGems -> viewModel.buyBooster(boosterId, withGems) },
                                             onBuyHammer = { hammer -> viewModel.buyHammer(hammer) },
                                             onBuyFrame = { frame -> viewModel.buyFrame(frame) },
@@ -328,10 +338,8 @@ class MainActivity : ComponentActivity() {
                                                 )
                                             },
                                             bannerMessage = uiState.bannerMessage,
-                                            // Pass 18: let the shop auto-dismiss the
-                                            // banner after a few seconds so it behaves
-                                            // identically on every tab.
                                             onClearBanner = { viewModel.clearBannerMessage() },
+                                            onOpenSettings = { viewModel.openSettings() },
                                             onClose = {
                                                 viewModel.clearBannerMessage()
                                                 viewModel.navigateTo(CurrentScreen.HOME)
@@ -345,18 +353,12 @@ class MainActivity : ComponentActivity() {
                                             wonSegment = uiState.wheelWonSegment,
                                             dailyStreakDay = uiState.dailyStreakDay,
                                             remainingMillis = viewModel.getDailySpinRemainingMillis(),
+                                            initialTab = uiState.dailySurfaceInitialTab,
+                                            dailyTrackDay = uiState.dailyTrackDay,
+                                            canClaimDailyGift = uiState.dailyTrackCanClaimToday,
+                                            streakResetNotice = uiState.dailyTrackResetStreakNotice,
+                                            onClaimDailyGift = { viewModel.claimDailyTrackGift() },
                                             onSpinFree = {
-                                                // Pass 18: the free daily spin now runs
-                                                // directly. Pass 5 gated it behind a
-                                                // rewarded ad, but that made the whole
-                                                // wheel dead whenever ads no-filled
-                                                // (playtest: two spins, zero prizes, spin
-                                                // never consumed). The anti-abuse intent
-                                                // is preserved by the ViewModel's own
-                                                // 24h cooldown (isDailySpinReady +
-                                                // timestamp), which still gates this
-                                                // button. Ads remain the way to earn
-                                                // EXTRA spins while on cooldown (below).
                                                 viewModel.spinFortuneWheel(isFreeSpin = true)
                                             },
                                             onSpinInstant = { viewModel.spinFortuneWheel(isFreeSpin = false) },
@@ -364,10 +366,6 @@ class MainActivity : ComponentActivity() {
                                                 AdMobManager.showRewardedAd(
                                                     this@MainActivity,
                                                     onRewardEarned = {
-                                                        // Pass 18: bypassCooldown — the ad
-                                                        // is the payment for this extra spin;
-                                                        // without it the ViewModel bounced
-                                                        // the spin off the 24h cooldown.
                                                         viewModel.spinFortuneWheel(isFreeSpin = true, bypassCooldown = true)
                                                     }
                                                 )
@@ -387,13 +385,10 @@ class MainActivity : ComponentActivity() {
                                             claimedAchievements = uiState.claimedAchievements,
                                             onAchievementProgress = { achievement -> viewModel.achievementProgress(achievement) },
                                             onClaimAchievement = { achievement -> viewModel.claimAchievement(achievement) },
-                                            onClose = { viewModel.navigateTo(CurrentScreen.HOME) }
-                                        )
-                                    }
-                                    CurrentScreen.RANKS -> {
-                                        RanksScreen(
-                                            currentScore = uiState.lifetimeHighScore,
-                                            currentLevel = uiState.currentLevel,
+                                            dailyMissions = uiState.dailyMissions,
+                                            onClaimDailyMission = { slot -> viewModel.claimDailyMission(slot) },
+                                            winStreak = uiState.winStreak,
+                                            bestWinStreak = uiState.bestWinStreak,
                                             onClose = { viewModel.navigateTo(CurrentScreen.HOME) }
                                         )
                                     }
@@ -471,7 +466,18 @@ class MainActivity : ComponentActivity() {
                                             objectiveType = uiState.currentObjectiveType,
                                             focusColors = uiState.currentFocusColors,
                                             steadyHandsBonusEarned = uiState.steadyHandsBonusEarned,
-                                            steadyHandsMissedCount = uiState.steadyHandsMissedCount
+                                            steadyHandsMissedCount = uiState.steadyHandsMissedCount,
+                                            bombHitTrigger = uiState.bombHitTrigger,
+                                            ftueStep = if (uiState.hasCompletedTutorial) 4 else uiState.ftueStep,
+                                            activeCoachId = uiState.activeCoachId,
+                                            onAdvanceFtue = { step -> viewModel.advanceFtueStep(step) },
+                                            onCompleteFtue = { viewModel.completeFtue() },
+                                            onDismissCoach = { id -> viewModel.dismissCoach(id) },
+                                            stageReviveUsed = uiState.stageReviveUsed,
+                                            totalStars = uiState.completedLevels.values.sum(),
+                                            claimedStarMilestones = uiState.claimedStarMilestones,
+                                            stageAdvancedMissions = uiState.stageAdvancedMissions,
+                                            onClaimDailyMission = { slot -> viewModel.claimDailyMission(slot) }
                                         )
                                     }
                                 }

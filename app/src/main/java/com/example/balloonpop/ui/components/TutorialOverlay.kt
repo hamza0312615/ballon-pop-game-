@@ -228,10 +228,10 @@ fun TutorialOverlay(
                     }
 
                     Text(
-                        text = "Skip Tutorial ✕",
+                        text = "Skip Tutorial",
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color(0xFFCDB8EC),
+                        color = com.example.balloonpop.ui.theme.CreamTextMuted,
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
                             .clickable(onClick = onSkip)
@@ -296,23 +296,21 @@ fun TutorialOverlay(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (currentStep > 0) {
-                        JellyButton(
-                            text = "◀ Back",
+                        JewelButton(
+                            text = "Back",
                             onClick = onPrevious,
-                            height = 46.dp,
-                            fontSize = 14,
-                            colorVariant = JellyColorVariant.BLUE,
+                            minHeight = 46.dp,
+                            style = JewelButtonStyle.PLUM,
                             testTag = "tutorial_back_button",
                             modifier = Modifier.weight(1f)
                         )
                     }
 
-                    JellyButton(
-                        text = if (currentStep == totalSteps - 1) "LET'S POP!" else "Next ▶",
+                    JewelButton(
+                        text = if (currentStep == totalSteps - 1) "LET'S POP!" else "Next",
                         onClick = onNext,
-                        height = 46.dp,
-                        fontSize = 16,
-                        colorVariant = JellyColorVariant.GREEN,
+                        minHeight = 46.dp,
+                        style = JewelButtonStyle.SUNSET,
                         testTag = "tutorial_next_button",
                         modifier = Modifier.weight(2f)
                     )

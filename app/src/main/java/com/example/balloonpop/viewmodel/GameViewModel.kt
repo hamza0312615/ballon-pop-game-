@@ -166,7 +166,18 @@ data class UiState(
     val steadyHandsMissedCount: Int = 0,
     val dailyTrackDay: Int = 1,
     val dailyTrackCanClaimToday: Boolean = true,
-    val dailyTrackResetStreakNotice: Boolean = false
+    val dailyTrackResetStreakNotice: Boolean = false,
+    // Pass 32: Presentation & Engagement state (backed by plain unsigned prefs keys)
+    val bestWinStreak: Int = 0,
+    val dailyMissions: List<DailyMissionState> = emptyList(),
+    val stageAdvancedMissions: List<DailyMissionState> = emptyList(),
+    val ftueStep: Int = 0,
+    val hasCompletedTutorial: Boolean = false,
+    val activeCoachId: String? = null,
+    val dailySurfaceInitialTab: Int = 0,
+    val shopAdCoinsUsedToday: Int = 0,
+    val stageReviveUsed: Boolean = false,
+    val bombHitTrigger: Int = 0
 )
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
@@ -249,6 +260,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var stageReviveUsesCount = 0
     private var uiSyncAccumulator = 0f
     private var sessionBaselineHighScore = 0
+    private var preStageMissionProgress: Map<String, Int> = emptyMap()
 
     data class PendingSpawn(
         var delayRemaining: Float,
@@ -349,6 +361,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 claimedQuests = repository.getClaimedQuests(),
                 claimedAchievements = repository.getClaimedAchievements(),
                 winStreak = repository.getWinStreak(),
+                bestWinStreak = repository.getBestWinStreak(),
+                ftueStep = repository.getFtueStep(),
+                hasCompletedTutorial = repository.hasCompletedTutorial(),
+                shopAdCoinsUsedToday = repository.getShopAdCoinsUsedToday(todayDateString()),
                 isSoundMuted = muted,
                 soundVolume = vol,
                 isMusicMuted = musicMuted,
@@ -363,7 +379,178 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 boosterCounts = repository.getAllBoosterCounts()
             )
         }
+        repository.ensureFirstLaunchDate(todayDateString())
         checkDailyTrackStatus()
+        refreshDailyMissions()
+    }
+
+    private fun todayDateString(): String =
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    fun refreshDailyMissions() {
+        val todayStr = todayDateString()
+        val completed = repository.getCompletedLevels()
+        val totalStars = completed.values.sum()
+        val totalStages = completed.size
+        val totalPops = repository.getLifetimePops()
+        val totalSpecials = repository.getLifetimeSpecialPops()
+
+        val ids = repository.ensureDailyMissionsForDate(
+            todayDateStr = todayStr,
+            poolIds = DailyMissionsCatalog.POOL.map { it.id },
+            currentPops = totalPops,
+            currentSpecials = totalSpecials,
+            currentStars = totalStars,
+            currentStages = totalStages
+        )
+
+        val basePops = repository.getMissionsBasePops()
+        val baseSpecials = repository.getMissionsBaseSpecials()
+        val baseStars = repository.getMissionsBaseStars()
+        val baseStages = repository.getMissionsBaseStages()
+
+        val states = ids.mapIndexedNotNull { slot, id ->
+            val def = DailyMissionsCatalog.findById(id) ?: return@mapIndexedNotNull null
+            val stored = repository.getMissionProgress(slot)
+            val computed = when (id) {
+                "pop100" -> (totalPops - basePops).coerceAtLeast(0)
+                "specials15" -> (totalSpecials - baseSpecials).coerceAtLeast(0)
+                "stars5" -> (totalStars - baseStars).coerceAtLeast(0)
+                "clear2" -> (totalStages - baseStages).coerceAtLeast(0)
+                else -> stored
+            }
+            val effective = maxOf(stored, computed).coerceAtMost(def.target)
+            if (effective != stored) {
+                repository.setMissionProgress(slot, effective)
+            }
+            DailyMissionState(
+                slotIndex = slot,
+                def = def,
+                progress = effective,
+                isClaimed = repository.isMissionClaimed(slot)
+            )
+        }
+        _uiState.update { it.copy(dailyMissions = states) }
+    }
+
+    private fun recordDailyMissionProgress(missionId: String, increment: Int = 0, setAtLeast: Int? = null) {
+        refreshDailyMissions()
+        val current = _uiState.value.dailyMissions
+        var changed = false
+        current.forEach { m ->
+            if (m.def.id == missionId) {
+                val nextVal = when {
+                    setAtLeast != null -> maxOf(m.progress, setAtLeast)
+                    increment > 0 -> m.progress + increment
+                    else -> m.progress
+                }.coerceAtMost(m.def.target)
+                if (nextVal != m.progress) {
+                    repository.setMissionProgress(m.slotIndex, nextVal)
+                    changed = true
+                }
+            }
+        }
+        if (changed) {
+            refreshDailyMissions()
+        }
+    }
+
+    fun claimDailyMission(slotIndex: Int): Boolean {
+        refreshDailyMissions()
+        val mission = _uiState.value.dailyMissions.find { it.slotIndex == slotIndex } ?: return false
+        if (!mission.isClaimable) return false
+
+        repository.setMissionClaimed(slotIndex, true)
+
+        var newCoins = _uiState.value.coins
+        var newGems = _uiState.value.gems
+        if (mission.def.rewardCoins > 0) {
+            newCoins += mission.def.rewardCoins
+            repository.setCoins(newCoins)
+        }
+        if (mission.def.rewardGems > 0) {
+            newGems += mission.def.rewardGems
+            repository.setGems(newGems)
+        }
+        if (mission.def.rewardBoosterId != null) {
+            repository.addBooster(mission.def.rewardBoosterId, 1)
+        }
+
+        sound.playClaimReward()
+        triggerVibration(40L)
+        refreshDailyMissions()
+        _uiState.update { state ->
+            state.copy(
+                coins = newCoins,
+                gems = newGems,
+                boosterCounts = repository.getAllBoosterCounts(),
+                stageAdvancedMissions = state.stageAdvancedMissions.map { adv ->
+                    if (adv.slotIndex == slotIndex) adv.copy(isClaimed = true) else adv
+                },
+                bannerMessage = "Mission claimed: ${mission.def.title}!"
+            )
+        }
+        return true
+    }
+
+    fun openDailySurface(initialTab: Int = 0) {
+        _uiState.update { it.copy(dailySurfaceInitialTab = initialTab.coerceIn(0, 1)) }
+        navigateTo(CurrentScreen.DAILY_WHEEL)
+    }
+
+    // --- Interactive FTUE & One-Time Coach Marks ---
+    fun advanceFtueStep(nextStep: Int) {
+        repository.setFtueStep(nextStep)
+        _uiState.update { it.copy(ftueStep = nextStep) }
+    }
+
+    fun completeFtue() {
+        repository.setCompletedTutorial(true)
+        repository.setFtueStep(3)
+        _uiState.update {
+            it.copy(
+                hasCompletedTutorial = true,
+                ftueStep = 3,
+                showTutorial = false
+            )
+        }
+    }
+
+    fun tryTriggerCoach(id: String) {
+        if (!repository.hasSeenCoach(id) && _uiState.value.activeCoachId == null) {
+            _uiState.update { it.copy(activeCoachId = id) }
+        }
+    }
+
+    fun dismissCoach(id: String) {
+        repository.setSeenCoach(id, true)
+        _uiState.update {
+            if (it.activeCoachId == id) it.copy(activeCoachId = null) else it
+        }
+    }
+
+    fun checkHomeCoachMarks() {
+        val state = _uiState.value
+        if (state.currentScreen != CurrentScreen.HOME) return
+        val today = todayDateString()
+        val firstDay = repository.getFirstLaunchDate()
+        val clearedCount = state.completedLevels.size
+        when {
+            (clearedCount >= 3 || (firstDay.isNotEmpty() && firstDay != today)) && !repository.hasSeenCoach("daily") ->
+                tryTriggerCoach("daily")
+            (state.completedLevels.containsKey(5) || clearedCount >= 5) && !repository.hasSeenCoach("endless") ->
+                tryTriggerCoach("endless")
+        }
+    }
+
+    fun isFtueStage1Active(): Boolean {
+        val st = _uiState.value
+        return st.gameMode == GameMode.CAMPAIGN && st.currentLevel == 1 && !st.hasCompletedTutorial
+    }
+
+    fun isFtueTimerHeld(): Boolean {
+        val st = _uiState.value
+        return isFtueStage1Active() && (st.ftueStep == 0 || st.ftueStep == 1)
     }
 
     /**
@@ -432,36 +619,36 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val newCoins = _uiState.value.coins + 50
                 repository.setCoins(newCoins)
                 _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("🎁 Day 1: +50 Coins claimed!")
+                showBannerMessage("Day 1: +50 Coins claimed!")
             }
             2 -> {
                 val newCoins = _uiState.value.coins + 100
                 repository.setCoins(newCoins)
                 _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("🎁 Day 2: +100 Coins claimed!")
+                showBannerMessage("Day 2: +100 Coins claimed!")
             }
             3 -> {
                 repository.addBooster("booster_freeze", 1)
                 _uiState.update { it.copy(boosterCounts = repository.getAllBoosterCounts()) }
-                showBannerMessage("🎁 Day 3: +1 Freeze Booster claimed!")
+                showBannerMessage("Day 3: +1 Freeze Booster claimed!")
             }
             4 -> {
                 val newCoins = _uiState.value.coins + 150
                 repository.setCoins(newCoins)
                 _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("🎁 Day 4: +150 Coins claimed!")
+                showBannerMessage("Day 4: +150 Coins claimed!")
             }
             5 -> {
                 val newGems = _uiState.value.gems + 10
                 repository.setGems(newGems)
                 _uiState.update { it.copy(gems = newGems) }
-                showBannerMessage("🎁 Day 5: +10 Gems claimed!")
+                showBannerMessage("Day 5: +10 Gems claimed!")
             }
             6 -> {
                 val newCoins = _uiState.value.coins + 250
                 repository.setCoins(newCoins)
                 _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("🎁 Day 6: +250 Coins claimed!")
+                showBannerMessage("Day 6: +250 Coins claimed!")
             }
             7 -> {
                 val newCoins = _uiState.value.coins + 500
@@ -480,7 +667,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         boosterCounts = repository.getAllBoosterCounts()
                     )
                 }
-                showBannerMessage("👑 Day 7 Royal Chest: +500 Coins, +25 Gems & 5 Boosters!")
+                showBannerMessage("Day 7 Royal Chest: +500 Coins, +25 Gems & 5 Boosters!")
             }
         }
 
@@ -636,26 +823,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 claimedQuests = emptySet(),
                 claimedAchievements = emptySet(),
                 isSettingsOpen = false,
-                bannerMessage = "All Game Data Reset Successfully! 🔄"
+                bannerMessage = "All Game Data Reset Successfully!"
             )
         }
     }
 
     fun navigateTo(screen: CurrentScreen) {
-        // Pass 5 (audit L4): leaving gameplay to a non-game screen must end
-        // the run cleanly. Previously the stage timer kept running
-        // off-screen and fired gameOver() behind the menus — paying fail
-        // rewards and writing an endless best entry for a run the player
-        // never finished. Endless runs now finalize (saving their best) on
-        // exit; campaign/custom runs are simply abandoned with no payout.
         val state = _uiState.value
         if (state.currentScreen == CurrentScreen.GAMEPLAY &&
             screen != CurrentScreen.GAMEPLAY &&
             (state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) &&
             state.gameMode != GameMode.CAMPAIGN
         ) {
-            // PLAYING covers direct navigation away; PAUSED covers the
-            // pause-menu quit (timer already stopped, run still live).
             finishEndlessRun(saveBest = true)
         }
         if (screen == CurrentScreen.HOME) {
@@ -663,7 +842,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         } else {
             sound.playDialogOpen()
         }
-        _uiState.update { it.copy(currentScreen = screen) }
+        _uiState.update { it.copy(currentScreen = screen, activeCoachId = null) }
+        if (screen == CurrentScreen.CAMPAIGN_MAP && _uiState.value.completedLevels.isNotEmpty()) {
+            tryTriggerCoach("mapstars")
+        } else if (screen == CurrentScreen.HOME) {
+            checkHomeCoachMarks()
+        }
     }
 
     // --- Hammer System ---
@@ -836,13 +1020,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val newGems = state.gems + gems
         repository.setCoins(newCoins)
         repository.setGems(newGems)
+        val usedToday = if (gems == 0) repository.incrementShopAdCoinsUsedToday(todayDateString()) else state.shopAdCoinsUsedToday
         sound.playStageClear()
         triggerVibration(50L)
+        val msg = if (gems > 0) "Ad Reward Claimed: +$coins Coins & +$gems Gems!" else "Ad Reward Claimed: +$coins Coins!"
         _uiState.update {
             it.copy(
                 coins = newCoins,
                 gems = newGems,
-                bannerMessage = "🎬 Ad Reward Claimed: +$coins 🪙 & +$gems 💎!"
+                shopAdCoinsUsedToday = usedToday,
+                bannerMessage = msg
             )
         }
     }
@@ -969,7 +1156,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 claimedStarMilestones = repository.getClaimedStarMilestones(),
                 coins = newCoins,
                 gems = newGems,
-                bannerMessage = "Claimed ${milestone.bonusTitle}! +${milestone.rewardCoins}🪙 +${milestone.rewardGems}💎 ⭐"
+                bannerMessage = "Claimed ${milestone.bonusTitle}! +${milestone.rewardCoins} Coins, +${milestone.rewardGems} Gems"
             )
         }
     }
@@ -1038,7 +1225,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             repository.setAssistPending(levelNum, false)
             repository.addBooster("booster_freeze", 1)
             bonusSeconds += 10
-            showBannerMessage("💛 Popster's Help: +10s & free Freeze!")
+            showBannerMessage("Popster's Help: +10s & free Freeze!")
         }
         if (bonusSeconds > 0) {
             _uiState.update { it.copy(timeLeft = it.timeLeft + bonusSeconds) }
@@ -1048,9 +1235,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun startCampaignStage(levelNum: Int) {
         val lvl = GameConstants.CAMPAIGN_LEVELS.getOrNull(levelNum - 1)
             ?: GameConstants.CAMPAIGN_LEVELS.first()
-        // Pass 5 (audit L13): zones hold 10 stages, not 5 — the old /5 put
-        // stage 41+ in nonexistent zones up to 41 and mismatched the music
-        // theme and ambient particles against the map's zone art.
         val zoneNum = ((lvl.level - 1) / 10) + 1
         val isBoss = lvl.isBossStage || lvl.level % 10 == 0
 
@@ -1059,6 +1243,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         initAmbientsForZone(zoneNum)
 
         val recipe = StageRecipes.getRecipe(lvl.level)
+        refreshDailyMissions()
+        preStageMissionProgress = _uiState.value.dailyMissions.associate { it.def.id to it.progress }
+
         _uiState.update {
             it.copy(
                 gameMode = GameMode.CAMPAIGN,
@@ -1072,11 +1259,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 currentFocusColors = recipe.focusColors,
                 steadyHandsBonusEarned = 0,
                 steadyHandsMissedCount = 0,
+                stageAdvancedMissions = emptyList(),
+                activeCoachId = null,
                 currentScreen = CurrentScreen.GAMEPLAY
             )
         }
         applyCampaignStartBonuses(lvl.level)
         initGameSession()
+
+        // Step 9 one-time contextual coach marks on debut stages
+        when {
+            lvl.level == 1 && !repository.hasCompletedTutorial() -> advanceFtueStep(0)
+            lvl.level == 3 -> tryTriggerCoach("miss")
+            lvl.level == 10 || isBoss -> tryTriggerCoach("boss")
+            recipe.objectiveType == StageObjectiveType.COLOUR_FOCUS -> tryTriggerCoach("colour")
+        }
     }
 
     /**
@@ -1203,10 +1400,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val newCoins = cur - cost
                 repository.setCoins(newCoins)
                 _uiState.update { it.copy(coins = newCoins) }
-                addFloatingText(canvasWidth / 2f, 220f, "-100 🪙", Color(0xFFF59E0B))
+                addFloatingText(canvasWidth / 2f, 220f, "-100 Coins", Color(0xFFF59E0B))
             } else {
                 sound.playPurchaseFail()
-                _uiState.update { it.copy(bannerMessage = "Need 100 🪙 to revive!") }
+                _uiState.update { it.copy(bannerMessage = "Need 100 Coins to revive!") }
                 return
             }
         }
@@ -1218,7 +1415,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 gameState = GameState.PLAYING,
                 timeLeft = it.timeLeft + 15,
                 missedCount = 0,
-                lives = 3
+                lives = 3,
+                stageReviveUsed = true
             )
         }
         startTimer()
@@ -1379,6 +1577,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 showRushBanner = false,
                 rushBannerIsGold = false,
                 assistUnlocked = false,
+                stageReviveUsed = false,
                 // Pass 21: a new run never starts under the buy-dialog hold.
                 boosterBuyOpen = false
             )
@@ -1428,7 +1627,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     // the buy dialog is open (same pattern as isAdShowing).
                     // The while condition is unchanged, so the loop survives
                     // the hold and resumes ticking when the dialog closes.
-                    if (_uiState.value.gameState == GameState.PLAYING && !com.example.balloonpop.ads.AdMobManager.isAdShowing && !_uiState.value.boosterBuyOpen) {
+                    if (_uiState.value.gameState == GameState.PLAYING && !com.example.balloonpop.ads.AdMobManager.isAdShowing && !_uiState.value.boosterBuyOpen && !isFtueTimerHeld()) {
                         val current = _uiState.value.timeLeft
                         if (current > 1) {
                             _uiState.update { it.copy(timeLeft = current - 1) }
@@ -1609,6 +1808,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 )
                             }
                         }
+                        if (pending.type == BalloonType.BOMB) {
+                            tryTriggerCoach("bomb")
+                        }
                     }
                 }
             }
@@ -1651,6 +1853,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // so it can only ever hide the banner that scheduled it.
         if (!hitStopped && state.gameState == GameState.PLAYING && state.gameMode != GameMode.ZEN) {
             stageElapsedSeconds += dtSeconds
+            if (isFtueStage1Active() && state.ftueStep == 2 && stageElapsedSeconds >= 10f) {
+                advanceFtueStep(3)
+            }
             rushAccumulator += dtSeconds
             if (rushAccumulator >= 18f) {
                 rushAccumulator = 0f
@@ -2466,7 +2671,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             sound.playBomb()
             // Pass 8 juice: a bomb detonation earns a beat of hit-stop.
             hitStopRemaining = 0.06f
-            addFloatingText(b.x, b.y, "BOMB! 💥", Color(0xFFFF5C8A))
+            addFloatingText(b.x, b.y, "BOMB!", Color(0xFFFF5C8A))
             internalSkillEnergy = (internalSkillEnergy - 20f).coerceAtLeast(0f)
             lastPopTime = 0L
             val burstCount = when (_uiState.value.graphicsQuality) {
@@ -2477,7 +2682,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             createExplosionBurst(b.x, b.y, b.color, b.type, b.radius, count = burstCount)
             if (_uiState.value.gameMode != GameMode.ZEN) {
                 val remainingLives = _uiState.value.lives - 1
-                _uiState.update { it.copy(lives = remainingLives, combo = 0, skillEnergy = internalSkillEnergy) }
+                _uiState.update {
+                    it.copy(
+                        lives = remainingLives,
+                        combo = 0,
+                        skillEnergy = internalSkillEnergy,
+                        bombHitTrigger = it.bombHitTrigger + 1
+                    )
+                }
                 if (remainingLives <= 0) {
                     gameOver(GameOverReason.BOMB_DETONATION)
                 }
@@ -2485,6 +2697,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(combo = 0, skillEnergy = internalSkillEnergy) }
             }
             return
+        }
+
+        if (b.type != BalloonType.STANDARD) {
+            repository.addLifetimeSpecialPops(1)
         }
 
         val now = System.currentTimeMillis()
@@ -2496,34 +2712,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         lastPopTime = now
 
-        // Pass 8 praise callouts: escalating Candy Crush-style praise via
-        // the bannerMessage system, fired once per threshold crossing
-        // (the combo climbs one pop at a time, so equality IS the crossing;
-        // past 20 the top praise repeats every further +10).
         val prevCombo = _uiState.value.combo
         val praiseText = when {
-            newCombo == 5 && prevCombo < 5 -> "Great! 🔥"
-            newCombo == 10 && prevCombo < 10 -> "Amazing! ⚡"
-            newCombo == 15 && prevCombo < 15 -> "Incredible! 🌟"
-            newCombo >= 20 && newCombo % 10 == 0 && prevCombo < newCombo -> "UNSTOPPABLE! 👑"
+            newCombo == 5 && prevCombo < 5 -> "Great!"
+            newCombo == 10 && prevCombo < 10 -> "Amazing!"
+            newCombo == 15 && prevCombo < 15 -> "Incredible!"
+            newCombo >= 20 && newCombo % 10 == 0 && prevCombo < newCombo -> "UNSTOPPABLE!"
             else -> null
         }
         if (praiseText != null) showBannerMessage(praiseText)
+        if (newCombo >= 3 && prevCombo < 3) {
+            tryTriggerCoach("combo")
+        }
+        if (newCombo >= 8) {
+            recordDailyMissionProgress("combo8", setAtLeast = 1)
+        }
 
         // Flame Aura Critical Pop Bonus (Psychological variable ratio reward)
         val flame = GameConstants.SHOP_FLAMES.find { it.id == _uiState.value.equippedFlameId }
             ?: GameConstants.SHOP_FLAMES.first()
         if (Random.nextInt(100) < flame.critPopBonusPercent) {
             createSparks(b.x, b.y, flame.primaryColor, count = 10)
-            addFloatingText(b.x, b.y - 30f, "🔥 CRIT POP! +5🪙", flame.glowColor)
+            addFloatingText(b.x, b.y - 30f, "CRIT POP! +5", flame.glowColor)
             val newCoins = _uiState.value.coins + 5
             repository.setCoins(newCoins)
             _uiState.update { it.copy(coins = newCoins) }
         }
 
         // Recharge skill energy rare & earned: requires high combos and deliberate pops!
+        val prevSkillEnergy = internalSkillEnergy
         val energyGain = if (newCombo >= 8) 1.0f else if (newCombo >= 4) 0.5f else 0.25f
         internalSkillEnergy = (internalSkillEnergy + energyGain).coerceAtMost(100f)
+        if (prevSkillEnergy < 99f && internalSkillEnergy >= 99f) {
+            tryTriggerCoach("skill")
+        }
 
         val newMaxCombo = maxOf(_uiState.value.maxCombo, newCombo)
         val multMultiplier = if (_uiState.value.isMultiplierActive) 2 else 1
@@ -2536,10 +2758,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             sound.playCombo(newCombo)
             addFloatingText(b.x, b.y - 20f, "COMBO ${newCombo}x!", Color(0xFFFFB703))
             when (newCombo) {
-                3 -> triggerCandyPraise("NICE! 🌟")
-                5 -> triggerCandyPraise("SWEET! 🍬")
-                8 -> triggerCandyPraise("TASTY! 🍭")
-                12 -> triggerCandyPraise("DIVINE! ⚡👑")
+                3 -> triggerCandyPraise("NICE!")
+                5 -> triggerCandyPraise("SWEET!")
+                8 -> triggerCandyPraise("TASTY!")
+                12 -> triggerCandyPraise("DIVINE!")
             }
         }
 
@@ -2790,6 +3012,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
+        // Interactive Stage 1 FTUE progression on pop
+        if (isFtueStage1Active()) {
+            when (_uiState.value.ftueStep) {
+                0 -> {
+                    triggerCandyPraise("YOU DID IT!")
+                    advanceFtueStep(1)
+                }
+                1 -> advanceFtueStep(2)
+                2 -> if (_uiState.value.poppedCount >= 5) advanceFtueStep(3)
+            }
+        }
+
         // Campaign Stage Win Check
         if (shouldClearStage) {
             stageClear()
@@ -3008,6 +3242,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         internalBoosterCooldowns[booster.id] = 3.5f
         stageBoosterUsesCount++
+        recordDailyMissionProgress("boosters3", increment = 1)
+        if (isFtueStage1Active() && _uiState.value.ftueStep == 3) {
+            completeFtue()
+        }
         _uiState.update {
             it.copy(
                 boosterCounts = counts,
@@ -3265,6 +3503,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val wasFirstLevelCompleted = _uiState.value.completedLevels.isEmpty()
         val updatedCompletedLevels = repository.getCompletedLevels()
 
+        if (lvl.level == 1 && !repository.hasCompletedTutorial()) {
+            completeFtue()
+        }
+
+        refreshDailyMissions()
+        val advancedMissions = _uiState.value.dailyMissions.filter { m ->
+            val before = preStageMissionProgress[m.def.id] ?: 0
+            (m.progress > before || m.isClaimable) && !m.isClaimed
+        }
+
         _uiState.update {
             it.copy(
                 gameState = GameState.LEVELCLEAR,
@@ -3280,6 +3528,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 previousHighScore = sessionBaselineHighScore,
                 shouldPromptFirstClearNotification = wasFirstLevelCompleted,
                 winStreak = newWinStreak,
+                bestWinStreak = repository.getBestWinStreak(),
+                stageAdvancedMissions = advancedMissions,
                 steadyHandsBonusEarned = steadyHandsBonus,
                 steadyHandsMissedCount = _uiState.value.missedCount
             )
@@ -3302,6 +3552,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // are gone: failing a stage pays nothing; coins come from clears.
         if (_uiState.value.gameMode != GameMode.CAMPAIGN) {
             repository.updateEndlessHighScore(_uiState.value.gameMode.name, currentScore)
+            recordDailyMissionProgress("endless1", setAtLeast = 1)
+        } else {
+            refreshDailyMissions()
         }
         repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
 
@@ -3352,6 +3605,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (saveBest && state.score > 0) {
             repository.updateEndlessHighScore(state.gameMode.name, state.score)
         }
+        recordDailyMissionProgress("endless1", setAtLeast = 1)
         repository.updateLifetimeMaxCombo(state.maxCombo)
         _uiState.update {
             it.copy(
@@ -3882,8 +4136,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             repository.setCoins(newCoins)
             repository.setGems(newGems)
             repository.incrementWheelSpins()
+            recordDailyMissionProgress("wheel1", setAtLeast = 1)
 
             sound.playStageClear()
+            val cleanPrize = if (won.gems > 0) "+${won.gems} Gems" else "+${won.coins} Coins"
             _uiState.update {
                 it.copy(
                     isWheelSpinning = false,
@@ -3893,7 +4149,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     wheelSpins = repository.getWheelSpins(),
                     lastDailySpinTimestamp = repository.getLastDailySpinTimestamp(),
                     dailyStreakDay = streakDay,
-                    bannerMessage = "Won ${won.label} from Daily Wheel! 🎉"
+                    bannerMessage = "Won $cleanPrize from Daily Wheel!"
                 )
             }
         }

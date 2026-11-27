@@ -4,37 +4,55 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.balloonpop.ui.components.AmberDialogFrame
-import com.example.balloonpop.ui.components.JellyButton
-import com.example.balloonpop.ui.components.JellyColorVariant
-import com.example.balloonpop.ui.components.MascotCharacter
-import com.example.balloonpop.ui.components.MascotMood
+import com.example.balloonpop.ui.components.JewelButton
+import com.example.balloonpop.ui.components.JewelButtonStyle
+import com.example.balloonpop.ui.components.PopsterMascot
+import com.example.balloonpop.ui.components.PopsterMood
 import com.example.balloonpop.ui.components.ToyGlyph
 import com.example.balloonpop.ui.components.ToyIcon
+import com.example.balloonpop.ui.components.ToyIconButton
+import com.example.balloonpop.ui.components.ToyPanelDialog
+import com.example.balloonpop.ui.components.ToyPanelInsetGradient
+import com.example.balloonpop.ui.theme.Baloo2FontFamily
+import com.example.balloonpop.ui.theme.CreamText
+import com.example.balloonpop.ui.theme.DesignTokens
+import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyGold
+import com.example.balloonpop.ui.theme.ToyOrangeTop
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import com.example.balloonpop.ui.theme.ToyVioletPanelLight
 
 /**
- * Custom Challenge Creator Dialog.
- * Allows the player to input their own custom level parameters:
- * 1. Time duration in seconds (e.g. 15s)
- * 2. Target balloons to pop (e.g. 23 balloons)
- * 3. Max missed balloons allowed before automatic Game Over (e.g. 4 misses)
+ * Pass 32 — Custom Challenge Creator Dialog on the unified Violet Toy Panel skin.
+ * Replaces legacy AmberDialogFrame and JellyButton call sites.
  */
 @Composable
 fun CustomChallengeDialog(
@@ -48,243 +66,111 @@ fun CustomChallengeDialog(
     var targetPops by remember { mutableIntStateOf(initialTargetPops) }
     var maxMisses by remember { mutableIntStateOf(initialMaxMisses) }
 
-    AmberDialogFrame(
-        title = "CUSTOM LEVEL LAB",
-        frameGradient = listOf(Color(0xFF0F172A), Color(0xFF1E1B4B), Color(0xFF0F172A)),
-        borderColor = Color(0xFF818CF8),
-        onClose = onClose
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Mascot Intro Header
+    ToyPanelDialog(
+        onDismiss = onClose,
+        ribbonText = "CUSTOM CHALLENGE",
+        subtitle = "Design your own balloon run",
+        closeTestTag = "custom_challenge_close_button",
+        dialogTestTag = "custom_challenge_dialog",
+        mascotSlot = {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF18182E))
-                    .border(1.dp, Color(0xFF3730A3), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(ToyPanelInsetGradient)
+                    .border(1.2.dp, ToyVioletPanelLight.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                MascotCharacter(mood = MascotMood.HAPPY, size = 42.dp)
-                Column {
-                    Text(
-                        text = "DESIGN YOUR CHALLENGE",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Black,
-                        color = Color(0xFFFDE047)
-                    )
-                    Text(
-                        text = "Customize time, target balloons & miss limits!",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFFF5EEFF)
-                    )
-                }
-            }
-
-            // Quick Preset Buttons
-            // Pass 18: horizontally scrollable with natural-width chips —
-            // the old weight(1f) row squeezed all three presets into the
-            // dialog width and the first/last chips were clipped at the
-            // frame edges. Every chip is now fully reachable by swiping.
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                PresetChip(
-                    label = "23 in 15s (4 miss)",
-                    isSelected = timeSeconds == 15 && targetPops == 23 && maxMisses == 4,
-                    onClick = {
-                        timeSeconds = 15
-                        targetPops = 23
-                        maxMisses = 4
-                    }
-                )
-                PresetChip(
-                    label = "15 in 10s (3 miss)",
-                    isSelected = timeSeconds == 10 && targetPops == 15 && maxMisses == 3,
-                    onClick = {
-                        timeSeconds = 10
-                        targetPops = 15
-                        maxMisses = 3
-                    }
-                )
-                PresetChip(
-                    label = "35 in 25s (5 miss)",
-                    isSelected = timeSeconds == 25 && targetPops == 35 && maxMisses == 5,
-                    onClick = {
-                        timeSeconds = 25
-                        targetPops = 35
-                        maxMisses = 5
-                    }
-                )
-            }
-
-            // 1. Time Limit Selector (Seconds)
-            ParameterAdjuster(
-                icon = ToyGlyph.CLOCK,
-                title = "TIME LIMIT",
-                unit = "Seconds",
-                value = timeSeconds,
-                onDecrease = { timeSeconds = (timeSeconds - 5).coerceAtLeast(5) },
-                onIncrease = { timeSeconds = (timeSeconds + 5).coerceAtMost(120) },
-                accentColor = Color(0xFFA6F750)
-            )
-
-            // 2. Target Balloons to Pop
-            ParameterAdjuster(
-                icon = ToyGlyph.BALLOON,
-                title = "TARGET BALLOONS",
-                unit = "Balloons to Pop",
-                value = targetPops,
-                onDecrease = { targetPops = (targetPops - 1).coerceAtLeast(5) },
-                onIncrease = { targetPops = (targetPops + 1).coerceAtMost(100) },
-                accentColor = Color(0xFFFFC531)
-            )
-
-            // 3. Max Missed Balloons Allowed
-            ParameterAdjuster(
-                icon = ToyGlyph.DASH,
-                title = "MAX MISSED BALLOONS",
-                unit = "Allowed Misses",
-                value = maxMisses,
-                onDecrease = { maxMisses = (maxMisses - 1).coerceAtLeast(1) },
-                onIncrease = { maxMisses = (maxMisses + 1).coerceAtMost(20) },
-                accentColor = Color(0xFFFF7A7A)
-            )
-
-            // Dynamic Scenario Summary & Game Over Warning
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF231018))
-                    .border(1.dp, Color(0xFFDC2626), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
+                PopsterMascot(mood = PopsterMood.CHEER, size = 44.dp)
                 Text(
-                    text = "SCENARIO: Pop $targetPops balloons in ${timeSeconds}s.\nIf you miss more than $maxMisses balloons, GAME OVER!",
-                    // Pass 20: slightly smaller so both lines always fit
-                    // the banner at narrow widths (was clipping mid-line).
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color(0xFFFFB3B3),
-                    textAlign = TextAlign.Center,
-                    lineHeight = 14.sp,
-                    maxLines = 2
+                    text = "Pick a preset or tune time, target pops, and miss limits.",
+                    fontFamily = NunitoFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    color = CreamText,
+                    lineHeight = 16.sp
                 )
             }
-
-            // Start Challenge Action
-            JellyButton(
-                text = "START CUSTOM CHALLENGE ▶",
+        },
+        heroSlot = {
+            JewelButton(
+                text = "START CHALLENGE",
                 onClick = { onStartChallenge(timeSeconds, targetPops, maxMisses) },
-                height = 48.dp,
-                fontSize = 14,
-                colorVariant = JellyColorVariant.GREEN,
-                testTag = "start_custom_challenge_button",
+                style = JewelButtonStyle.SUNSET,
+                minHeight = 54.dp,
+                testTag = "start_custom_challenge_btn",
                 modifier = Modifier.fillMaxWidth()
             )
         }
-    }
-}
-
-@Composable
-private fun ParameterAdjuster(
-    icon: ToyGlyph,
-    title: String,
-    unit: String,
-    value: Int,
-    onDecrease: () -> Unit,
-    onIncrease: () -> Unit,
-    accentColor: Color
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF141424))
-            .border(1.2.dp, Color(0xFF282842), RoundedCornerShape(14.dp))
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
     ) {
+        // Quick Presets
         Row(
-            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            ToyIcon(glyph = icon, size = 21.dp, tint = accentColor)
-            Column {
-                Text(
-                    text = title,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Black,
-                    color = accentColor
-                )
-                Text(
-                    text = unit,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFCDB8EC)
-                )
-            }
+            PresetChip(
+                label = "23 in 15s (4 miss)",
+                isSelected = timeSeconds == 15 && targetPops == 23 && maxMisses == 4,
+                onClick = {
+                    timeSeconds = 15
+                    targetPops = 23
+                    maxMisses = 4
+                }
+            )
+            PresetChip(
+                label = "15 in 10s (3 miss)",
+                isSelected = timeSeconds == 10 && targetPops == 15 && maxMisses == 3,
+                onClick = {
+                    timeSeconds = 10
+                    targetPops = 15
+                    maxMisses = 3
+                }
+            )
+            PresetChip(
+                label = "45 in 30s (6 miss)",
+                isSelected = timeSeconds == 30 && targetPops == 45 && maxMisses == 6,
+                onClick = {
+                    timeSeconds = 30
+                    targetPops = 45
+                    maxMisses = 6
+                }
+            )
         }
 
-        // Stepper Controls (- / Value / +)
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF24243A))
-                    .border(1.dp, Color(0xFF475569), CircleShape)
-                    .clickable { onDecrease() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "−", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
-            }
+        Spacer(modifier = Modifier.height(12.dp))
 
-            Box(
-                modifier = Modifier
-                    .widthIn(min = 40.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0F0F1B))
-                    .border(1.dp, accentColor.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "$value",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Black,
-                    color = Color.White
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF24243A))
-                    .border(1.dp, Color(0xFF475569), CircleShape)
-                    .clickable { onIncrease() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "+", fontSize = 18.sp, fontWeight = FontWeight.Black, color = Color.White)
-            }
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChallengeStepperRow(
+                glyph = ToyGlyph.CLOCK,
+                label = "Time Limit",
+                valueText = "${timeSeconds}s",
+                onDecrement = { timeSeconds = (timeSeconds - 5).coerceAtLeast(5) },
+                onIncrement = { timeSeconds = (timeSeconds + 5).coerceAtMost(120) },
+                minusTag = "custom_time_minus",
+                plusTag = "custom_time_plus"
+            )
+            ChallengeStepperRow(
+                glyph = ToyGlyph.BALLOON,
+                label = "Target Balloons",
+                valueText = "$targetPops",
+                onDecrement = { targetPops = (targetPops - 2).coerceAtLeast(5) },
+                onIncrement = { targetPops = (targetPops + 2).coerceAtMost(150) },
+                minusTag = "custom_pops_minus",
+                plusTag = "custom_pops_plus"
+            )
+            ChallengeStepperRow(
+                glyph = ToyGlyph.WARNING,
+                label = "Max Misses",
+                valueText = "$maxMisses",
+                onDecrement = { maxMisses = (maxMisses - 1).coerceAtLeast(1) },
+                onIncrement = { maxMisses = (maxMisses + 1).coerceAtMost(20) },
+                minusTag = "custom_misses_minus",
+                plusTag = "custom_misses_plus"
+            )
         }
     }
 }
@@ -293,33 +179,100 @@ private fun ParameterAdjuster(
 private fun PresetChip(
     label: String,
     isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    onClick: () -> Unit
 ) {
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isSelected) Color(0xFF3730A3) else Color(0xFF17172A))
+        modifier = Modifier
+            .clip(DesignTokens.ShapePill)
+            .background(if (isSelected) ToyOrangeTop else ToyVioletPanelDark)
             .border(
-                1.dp,
-                if (isSelected) Color(0xFF818CF8) else Color(0xFF334155),
-                RoundedCornerShape(10.dp)
+                width = 1.5.dp,
+                color = if (isSelected) Color.White else ToyVioletPanelLight,
+                shape = DesignTokens.ShapePill
             )
-            .clickable { onClick() }
-            .padding(horizontal = 6.dp, vertical = 6.dp),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
-            // Pass 20: chip labels 9sp -> 10.5sp for readability
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.Black,
-            color = if (isSelected) Color.White else Color(0xFFCDB8EC),
-            textAlign = TextAlign.Center,
-            // Pass 18: single line — the chip sizes to its full label
-            // inside the scrollable row instead of wrapping/clipping.
-            maxLines = 1,
-            softWrap = false
+            fontFamily = Baloo2FontFamily,
+            fontWeight = FontWeight.Bold,
+            fontSize = 12.sp,
+            color = Color.White,
+            maxLines = 1
         )
+    }
+}
+
+@Composable
+private fun ChallengeStepperRow(
+    glyph: ToyGlyph,
+    label: String,
+    valueText: String,
+    onDecrement: () -> Unit,
+    onIncrement: () -> Unit,
+    minusTag: String,
+    plusTag: String
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(ToyPanelInsetGradient)
+            .border(1.2.dp, ToyVioletPanelLight.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            ToyIcon(glyph = glyph, size = 20.dp, tint = ToyGold)
+            Text(
+                text = label,
+                fontFamily = NunitoFontFamily,
+                fontWeight = FontWeight.Bold,
+                fontSize = 13.sp,
+                color = CreamText
+            )
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            ToyIconButton(
+                glyph = ToyGlyph.MINUS,
+                onClick = onDecrement,
+                contentDescription = "Decrease $label",
+                style = JewelButtonStyle.PLUM,
+                visualSize = 36.dp,
+                iconSize = 16.dp,
+                shape = CircleShape,
+                testTag = minusTag
+            )
+            Text(
+                text = valueText,
+                fontFamily = Baloo2FontFamily,
+                fontWeight = FontWeight.Black,
+                fontSize = 16.sp,
+                color = ToyGold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.width(46.dp)
+            )
+            ToyIconButton(
+                glyph = ToyGlyph.PLUS,
+                onClick = onIncrement,
+                contentDescription = "Increase $label",
+                style = JewelButtonStyle.GOLD,
+                visualSize = 36.dp,
+                iconSize = 16.dp,
+                shape = CircleShape,
+                testTag = plusTag
+            )
+        }
     }
 }
