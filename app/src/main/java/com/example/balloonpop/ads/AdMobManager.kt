@@ -80,6 +80,15 @@ object AdMobManager {
     private var isAppOpenLoading = false
     private var appOpenWaitCallback: (() -> Unit)? = null
 
+    // Pass 30 (audit A1/A2): app-open ads had NO show cooldown (one on
+    // nearly every cold start / return to background) and the cached ad
+    // never expired. Both are now bounded at 4 hours — Google's own
+    // guidance caps cached app-open ads at ~4h.
+    private const val APP_OPEN_COOLDOWN_MS = 4 * 60 * 60 * 1000L
+    private const val APP_OPEN_CACHE_MAX_AGE_MS = 4 * 60 * 60 * 1000L
+    private var lastAppOpenShownTimeMillis = 0L
+    private var appOpenLoadedTimeMillis = 0L
+
     private var interstitialAd: InterstitialAd? = null
     private var isInterstitialLoading = false
 
@@ -163,6 +172,9 @@ object AdMobManager {
                     override fun onAdLoaded(ad: AppOpenAd) {
                         isAppOpenLoading = false
                         appOpenAd = ad
+                        // Pass 30 (audit A2): stamp the load so a stale
+                        // cached ad can be discarded in showAppOpenAd().
+                        appOpenLoadedTimeMillis = System.currentTimeMillis()
                         lastAppOpenStatus = "Ready (${if (useTestUnits) "Test" else "Live"})"
                         Log.d(TAG, "App Open Ad loaded successfully ($adUnitId)")
 
@@ -209,13 +221,43 @@ object AdMobManager {
             return
         }
 
+        // Pass 30 (audit A1): 4-hour show cooldown — proceed via the
+        // normal dismiss path instead of showing another app-open ad.
+        val nowMillis = System.currentTimeMillis()
+        if (lastAppOpenShownTimeMillis > 0L &&
+            nowMillis - lastAppOpenShownTimeMillis < APP_OPEN_COOLDOWN_MS
+        ) {
+            Log.d(TAG, "App Open Ad skipped: inside 4h cooldown")
+            onDismiss()
+            return
+        }
+
         val ad = appOpenAd
         if (ad != null) {
+            // Pass 30 (audit A2): discard a cached ad older than 4h and
+            // reload for next time; proceed without showing the stale ad.
+            if (nowMillis - appOpenLoadedTimeMillis > APP_OPEN_CACHE_MAX_AGE_MS) {
+                Log.d(TAG, "App Open Ad discarded: cached copy older than 4h")
+                appOpenAd = null
+                loadAppOpenAd(activity.applicationContext)
+                onDismiss()
+                return
+            }
             displayAppOpenAd(activity, ad, onDismiss)
             return
         }
 
         if (isAppOpenLoading) {
+            // Pass 30 (audit A3): appOpenWaitCallback is a single slot —
+            // a second caller used to silently overwrite the first
+            // caller's callback, stranding its splash flow. If a wait is
+            // already pending, proceed immediately with the same
+            // semantics the timeout path uses (continue without the ad).
+            if (appOpenWaitCallback != null) {
+                Log.d(TAG, "App Open Ad wait already pending; proceeding without waiting")
+                onDismiss()
+                return
+            }
             Log.d(TAG, "App Open Ad still loading, waiting up to ${timeoutMillis}ms...")
             var hasTriggered = false
 
@@ -268,6 +310,8 @@ object AdMobManager {
 
             override fun onAdShowedFullScreenContent() {
                 Log.d(TAG, "App Open Ad showing")
+                // Pass 30 (audit A1): stamp the show for the 4h cooldown.
+                lastAppOpenShownTimeMillis = System.currentTimeMillis()
                 setAdShowingState(true)
             }
         }

@@ -130,6 +130,12 @@ fun GameCanvas(
         if (size.width != cachedWidth || size.height != cachedHeight || cachedBgBrush == null || cachedFrameKey != equippedFrame.borderColors.hashCode()) {
             cachedWidth = size.width
             cachedHeight = size.height
+            // Pass 30 (audit U4): floating-text size scales with canvas
+            // width instead of the fixed 38f px it was created with —
+            // huge on small phones, tiny on tablets. ~0.038 x width
+            // (≈41px on a 1080-wide canvas, close to the old look),
+            // clamped to a sane range.
+            textPaint.textSize = (size.width * 0.038f).coerceIn(24f, 64f)
             val themeColors = if (currentLevel > 0) {
                 val currentZone = GameConstants.WORLD_ZONES.find { currentLevel in it.startLevel..it.endLevel }
                     ?: GameConstants.WORLD_ZONES.first()
@@ -681,10 +687,10 @@ private fun DrawScope.drawStylizedBalloon(
         scale(scaleX = scaleX, scaleY = scaleY, pivot = Offset(b.x, b.y)) {
             when (b.shapeStyle) {
                 BalloonShapeStyle.STAR_SHAPE -> {
-                    drawStarBalloon(b, path1)
+                    drawStarBalloon(b, emojiPaint, path1)
                 }
                 BalloonShapeStyle.HEART_SHAPE -> {
-                    drawHeartBalloon(b, path1)
+                    drawHeartBalloon(b, emojiPaint, path1)
                 }
                 BalloonShapeStyle.CAT_FACE -> {
                     drawCatBalloon(b, emojiPaint, path1, path2)
@@ -1135,6 +1141,72 @@ private fun DrawScope.drawFaceExpressionsZeroAlloc(b: Balloon) {
     }
 }
 
+/**
+ * Pass 31 (review P0-7): shield treatment for the NON-round draw
+ * paths. The round path has always drawn its shield ring + cracks
+ * (see drawRoundBalloonWithFace), but CAT_FACE / STAR_SHAPE /
+ * HEART_SHAPE balloons showed NO toughness cue at all — a shielded
+ * balloon wearing one of those faces looked like an ordinary cute
+ * balloon and silently ate the player's first tap (the heart of the
+ * "confused about the hardest balloons" complaint). This draws the
+ * same treatment, sized per shape by the caller: a double blue ring
+ * (the persistent "armoured" cue, visible BEFORE the first tap),
+ * crack lines once the shield is damaged, and the 🛡️ badge at the
+ * ring's top-right (these shapes draw their own faces, so the badge
+ * is their only shield emoji).
+ */
+private fun DrawScope.drawShieldBarrier(
+    b: Balloon,
+    cx: Float,
+    cy: Float,
+    ringW: Float,
+    ringH: Float,
+    emojiPaint: Paint
+) {
+    val r = b.radius
+    val curAlpha = b.alpha.coerceIn(0.1f, 1f)
+    // Outer ring (same blue/weight as the round path's ring)
+    drawOval(
+        color = Color(0xFF4A90C4).copy(alpha = 0.6f * curAlpha),
+        topLeft = Offset(cx - ringW / 2f, cy - ringH / 2f),
+        size = Size(ringW, ringH),
+        style = Stroke(width = 4f)
+    )
+    // Inner ring — the double-ring cue that reads as "armoured"
+    drawOval(
+        color = Color(0xFF4A90C4).copy(alpha = 0.32f * curAlpha),
+        topLeft = Offset(cx - ringW / 2f + 7f, cy - ringH / 2f + 7f),
+        size = Size(ringW - 14f, ringH - 14f),
+        style = Stroke(width = 2.5f)
+    )
+    if (b.hp < b.maxHp) {
+        // Crack lines (same geometry the round path uses)
+        drawLine(
+            color = Color.White.copy(alpha = 0.85f * curAlpha),
+            start = Offset(cx - r * 0.4f, cy - r * 0.5f),
+            end = Offset(cx + r * 0.3f, cy + r * 0.2f),
+            strokeWidth = 3f
+        )
+        drawLine(
+            color = Color.White.copy(alpha = 0.85f * curAlpha),
+            start = Offset(cx + r * 0.1f, cy - r * 0.1f),
+            end = Offset(cx + r * 0.6f, cy - r * 0.4f),
+            strokeWidth = 2.5f
+        )
+    }
+    val emoji = b.type.iconEmoji
+    if (emoji != null) {
+        emojiPaint.textSize = r * 0.55f
+        emojiPaint.alpha = (curAlpha * 255).toInt()
+        drawContext.canvas.nativeCanvas.drawText(
+            emoji,
+            cx + ringW * 0.36f,
+            cy - ringH * 0.30f,
+            emojiPaint
+        )
+    }
+}
+
 private fun DrawScope.drawCatBalloon(
     b: Balloon,
     emojiPaint: Paint,
@@ -1184,16 +1256,15 @@ private fun DrawScope.drawCatBalloon(
     path2.close()
     drawPath(path2, color = Color(0xFFFF80AB))
 
-    // Main Body
-    drawOval(
-        brush = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = 0.4f), b.color, b.color.copy(alpha = 0.85f)),
-            center = Offset(x - r * 0.3f, y - r * 0.4f),
-            radius = r * 1.4f
-        ),
-        topLeft = Offset(x - r * 0.9f, y - r * 0.9f),
-        size = Size(r * 1.8f, r * 1.8f)
-    )
+    // Main Body — Pass 30 (audit P3): cached local-coords brush (see
+    // catBodyBrush), drawn under a translate like the round balloon body.
+    withTransform({ translate(x, y) }) {
+        drawOval(
+            brush = catBodyBrush(b.color, r),
+            topLeft = Offset(-r * 0.9f, -r * 0.9f),
+            size = Size(r * 1.8f, r * 1.8f)
+        )
+    }
 
     // Cute Cat Closed Eyes ^.^
     drawArc(
@@ -1226,12 +1297,29 @@ private fun DrawScope.drawCatBalloon(
 
     // Knot
     drawCircle(b.color, radius = r * 0.15f, center = Offset(x, y + r * 0.95f))
+
+    // Pass 31 (review P0-7): shield ring + cue for armoured cats —
+    // ring sized to cover the ears (top) and the knot (bottom).
+    if (b.type == BalloonType.SHIELDED || b.maxHp > 1) {
+        drawShieldBarrier(b, cx = x, cy = y, ringW = r * 2.35f, ringH = r * 2.55f, emojiPaint = emojiPaint)
+    }
 }
 
-private fun DrawScope.drawStarBalloon(b: Balloon, starPath: Path) {
+private fun DrawScope.drawStarBalloon(b: Balloon, emojiPaint: Paint, starPath: Path) {
+    // Pass 30 (audit P3): drawn in balloon-local coordinates under a
+    // translate so the body gradient comes from the starBodyBrush cache;
+    // the local variant below is the old body with (x, y) = (0, 0), so
+    // the rendered result is identical.
+    // Pass 31: emojiPaint threaded through for the shield badge.
+    withTransform({ translate(b.x, b.y) }) {
+        drawStarBalloonLocal(b, emojiPaint, starPath)
+    }
+}
+
+private fun DrawScope.drawStarBalloonLocal(b: Balloon, emojiPaint: Paint, starPath: Path) {
     val r = b.radius * 1.1f
-    val x = b.x
-    val y = b.y
+    val x = 0f
+    val y = 0f
     val points = 5
     val outerR = r
     val innerR = r * 0.48f
@@ -1251,14 +1339,8 @@ private fun DrawScope.drawStarBalloon(b: Balloon, starPath: Path) {
     drawPath(starPath, color = Color(0xFFFFD700).copy(alpha = 0.32f * curAlpha), style = Stroke(width = 8f))
     drawPath(starPath, color = Color.White.copy(alpha = 0.40f * curAlpha), style = Stroke(width = 2.2f))
 
-    drawPath(
-        starPath,
-        brush = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = 0.6f), Color(0xFFFFD700), Color(0xFFFFA000)),
-            center = Offset(x, y),
-            radius = r
-        )
-    )
+    // Pass 30 (audit P3): cached local-coords brush (see starBodyBrush).
+    drawPath(starPath, brush = starBodyBrush(r))
     drawPath(starPath, color = Color(0xFFFFE082), style = Stroke(width = 3f))
 
     // Cute smiling face on star
@@ -1277,12 +1359,29 @@ private fun DrawScope.drawStarBalloon(b: Balloon, starPath: Path) {
         size = Size(r * 0.36f, r * 0.22f),
         style = Stroke(width = 3f, cap = StrokeCap.Round)
     )
+
+    // Pass 31 (review P0-7): shield ring + cue for armoured stars
+    // (local coords — centre is 0,0 and r is the star's outer radius).
+    if (b.type == BalloonType.SHIELDED || b.maxHp > 1) {
+        drawShieldBarrier(b, cx = 0f, cy = 0f, ringW = r * 2.3f, ringH = r * 2.3f, emojiPaint = emojiPaint)
+    }
 }
 
-private fun DrawScope.drawHeartBalloon(b: Balloon, heartPath: Path) {
+private fun DrawScope.drawHeartBalloon(b: Balloon, emojiPaint: Paint, heartPath: Path) {
+    // Pass 30 (audit P3): same local-coords treatment as the star — the
+    // translate includes the heart's -0.15r vertical offset, and the
+    // local variant below is the old body with (x, y) = (0, 0).
+    // Pass 31: emojiPaint threaded through for the shield badge.
     val r = b.radius
-    val x = b.x
-    val y = b.y - r * 0.15f
+    withTransform({ translate(b.x, b.y - r * 0.15f) }) {
+        drawHeartBalloonLocal(b, emojiPaint, heartPath)
+    }
+}
+
+private fun DrawScope.drawHeartBalloonLocal(b: Balloon, emojiPaint: Paint, heartPath: Path) {
+    val r = b.radius
+    val x = 0f
+    val y = 0f
     val curAlpha = b.alpha.coerceIn(0.1f, 1.0f)
 
     heartPath.reset()
@@ -1295,14 +1394,8 @@ private fun DrawScope.drawHeartBalloon(b: Balloon, heartPath: Path) {
     drawPath(heartPath, color = Color(0xFFC93A5E).copy(alpha = 0.32f * curAlpha), style = Stroke(width = 8f))
     drawPath(heartPath, color = Color.White.copy(alpha = 0.40f * curAlpha), style = Stroke(width = 2.2f))
 
-    drawPath(
-        heartPath,
-        brush = Brush.radialGradient(
-            colors = listOf(Color.White.copy(alpha = 0.5f), Color(0xFFC93A5E), Color(0xFFC2185B)),
-            center = Offset(x - r * 0.3f, y - r * 0.3f),
-            radius = r * 1.3f
-        )
-    )
+    // Pass 30 (audit P3): cached local-coords brush (see heartBodyBrush).
+    drawPath(heartPath, brush = heartBodyBrush(r))
 
     // Cute Twinkle eyes
     drawCircle(Color.Black, radius = r * 0.09f, center = Offset(x - r * 0.25f, y - r * 0.1f))
@@ -1319,6 +1412,13 @@ private fun DrawScope.drawHeartBalloon(b: Balloon, heartPath: Path) {
         size = Size(r * 0.3f, r * 0.2f),
         style = Stroke(width = 3f, cap = StrokeCap.Round)
     )
+
+    // Pass 31 (review P0-7): shield ring + cue for armoured hearts
+    // (local coords; the heart body spans roughly ±1.3r wide and
+    // −1.05r..0.7r tall around a centre of about −0.15r).
+    if (b.type == BalloonType.SHIELDED || b.maxHp > 1) {
+        drawShieldBarrier(b, cx = 0f, cy = -r * 0.15f, ringW = r * 2.95f, ringH = r * 2.35f, emojiPaint = emojiPaint)
+    }
 }
 
 private fun DrawScope.drawHammerStrike(strike: HammerStrikeEffect) {
@@ -1657,5 +1757,55 @@ private fun balloonRimBrush(alpha: Float, radius: Float): Brush {
         endY = radius * 1.1f
     )
     rimBrushCache[key] = brush
+    return brush
+}
+
+// Pass 30 (audit P3): the cat / star / heart body gradients were still
+// built fresh for every balloon on every frame. Same Pass 15 approach:
+// brushes are built in balloon-local coordinates (centres relative to
+// the balloon centre) and the body draws run inside withTransform
+// translate, so the rendered gradient is identical to the old
+// absolute-coordinate one while frames reuse a small shader pool.
+private val catBodyBrushCache = HashMap<Int, Brush>()
+private val starBodyBrushCache = HashMap<Int, Brush>()
+private val heartBodyBrushCache = HashMap<Int, Brush>()
+
+private fun catBodyBrush(color: Color, radius: Float): Brush {
+    val radiusQ = (radius * 0.5f).toInt()
+    val key = color.hashCode() * 131 + radiusQ
+    catBodyBrushCache[key]?.let { return it }
+    if (catBodyBrushCache.size > 160) catBodyBrushCache.clear()
+    val brush = Brush.radialGradient(
+        colors = listOf(Color.White.copy(alpha = 0.4f), color, color.copy(alpha = 0.85f)),
+        center = Offset(-radius * 0.3f, -radius * 0.4f),
+        radius = radius * 1.4f
+    )
+    catBodyBrushCache[key] = brush
+    return brush
+}
+
+private fun starBodyBrush(radius: Float): Brush {
+    val radiusQ = (radius * 0.5f).toInt()
+    starBodyBrushCache[radiusQ]?.let { return it }
+    if (starBodyBrushCache.size > 64) starBodyBrushCache.clear()
+    val brush = Brush.radialGradient(
+        colors = listOf(Color.White.copy(alpha = 0.6f), Color(0xFFFFD700), Color(0xFFFFA000)),
+        center = Offset.Zero,
+        radius = radius
+    )
+    starBodyBrushCache[radiusQ] = brush
+    return brush
+}
+
+private fun heartBodyBrush(radius: Float): Brush {
+    val radiusQ = (radius * 0.5f).toInt()
+    heartBodyBrushCache[radiusQ]?.let { return it }
+    if (heartBodyBrushCache.size > 64) heartBodyBrushCache.clear()
+    val brush = Brush.radialGradient(
+        colors = listOf(Color.White.copy(alpha = 0.5f), Color(0xFFC93A5E), Color(0xFFC2185B)),
+        center = Offset(-radius * 0.3f, -radius * 0.3f),
+        radius = radius * 1.3f
+    )
+    heartBodyBrushCache[radiusQ] = brush
     return brush
 }

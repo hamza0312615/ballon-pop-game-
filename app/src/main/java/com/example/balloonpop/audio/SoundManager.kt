@@ -73,6 +73,25 @@ class SoundManager(context: Context? = null) {
                 }
             }
         }
+
+        // Pass 30 (audit P1): called at the end of
+        // CentralSoundEngine.release(). release() is terminal (SoundPool
+        // and tracks are destroyed), but the singletons used to keep
+        // pointing at the dead engine, so a same-process relaunch got a
+        // permanently silent getInstance(). Clearing both references
+        // (every SoundManager wraps this same singleton engine) makes
+        // the next getInstance()/getEngine() build a fresh working
+        // engine — including a fresh BackgroundMusicPlayer, which is
+        // owned by the engine and holds no singleton of its own.
+        // Idempotent: a repeat release finds nothing pointing at it.
+        internal fun clearReleasedSingletons(engine: CentralSoundEngine) {
+            synchronized(this) {
+                if (engineInstance === engine) {
+                    engineInstance = null
+                    singletonManager = null
+                }
+            }
+        }
     }
 
     // --- Audio properties ---
@@ -882,6 +901,10 @@ internal class CentralSoundEngine(private val context: Context? = null) {
         pcmBuffers.clear()
         soundPoolIds.clear()
         loadedSoundIds.clear()
+        // Pass 30 (audit P1): drop the SoundManager singletons so the
+        // next getInstance() rebuilds a working engine (see
+        // SoundManager.clearReleasedSingletons).
+        SoundManager.clearReleasedSingletons(this)
     }
 
     // =========================================================================
