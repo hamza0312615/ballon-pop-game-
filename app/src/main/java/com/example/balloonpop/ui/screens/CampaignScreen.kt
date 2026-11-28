@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,17 +81,24 @@ data class LadderNodePos(
 )
 
 /** Height of one stage row on the unified map. Every stage gets exactly one row. */
-private const val MAP_ROW_HEIGHT_DP = 120
+private const val MAP_ROW_HEIGHT_DP = 104
 
 /** Width of one node slot (orb centred inside it); must match ThemedLadderNodes. */
-private const val MAP_NODE_SLOT_WIDTH_DP = 108
+private const val MAP_NODE_SLOT_WIDTH_DP = 104
+
+/**
+ * Minimum distance from either screen edge to a node's centre:
+ * largest node radius (74.dp / 2 = 37.dp) + 36.dp clearance = 73.dp,
+ * ensuring zero edge touching or clipping on a 360.dp-wide screen.
+ */
+private const val MAP_MIN_CENTER_MARGIN_DP = 73
 
 /**
  * The single winding-path pattern for every zone:
- * an 8-step S-curve of horizontal centre ratios, repeated by stage index.
+ * an 8-step gentle S-curve of horizontal centre ratios, repeated by stage index.
  */
 private fun unifiedMapXRatio(levelIndex: Int): Float {
-    val pattern = floatArrayOf(0.50f, 0.31f, 0.21f, 0.31f, 0.50f, 0.69f, 0.79f, 0.69f)
+    val pattern = floatArrayOf(0.50f, 0.32f, 0.22f, 0.32f, 0.50f, 0.68f, 0.78f, 0.68f)
     return pattern[levelIndex % pattern.size]
 }
 
@@ -175,6 +183,11 @@ fun CampaignScreen(
         val end = currentZone.endLevel
         (start..end).sumOf { completedLevels[it] ?: 0 }
     }
+    val zoneCompletedStages = remember(selectedZoneIndex, completedLevels) {
+        val start = currentZone.startLevel
+        val end = currentZone.endLevel
+        (start..end).count { completedLevels.containsKey(it) }
+    }
 
     // Next unclaimed or upcoming Star Chest milestone
     val nextStarMilestone = remember(totalStars, claimedStarMilestones) {
@@ -190,20 +203,20 @@ fun CampaignScreen(
     val infiniteTransition = rememberInfiniteTransition(label = "toybox_campaign_ambient")
 
     val mascotBob by infiniteTransition.animateFloat(
-        initialValue = -8f,
-        targetValue = 6f,
+        initialValue = -3.5f,
+        targetValue = 1.5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(850, easing = FastOutSlowInEasing),
+            animation = tween(600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "mascot_bob"
     )
 
     val beaconPulse by infiniteTransition.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.35f,
+        initialValue = 0f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = FastOutSlowInEasing),
+            animation = tween(1200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "beacon_pulse"
@@ -310,10 +323,11 @@ fun CampaignScreen(
                 }
             )
 
-            // Slimmer Toy Panel Zone Header (emblem, name, star progress bar "{zoneStars}/30")
+            // Toybox Zone Header sign board (outlined white title + stages & stars progress)
             ToyZoneHeaderBar(
                 zoneIndex = selectedZoneIndex,
                 zoneName = currentZone.name,
+                zoneCompletedStages = zoneCompletedStages,
                 zoneStars = zoneStars,
                 theme = zoneTheme,
                 onClick = {
@@ -322,51 +336,27 @@ fun CampaignScreen(
                 }
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Full-Height Level Ladder Map
+            // Star Chest Meter Pill aligned cleanly below the zone header so it never
+            // overlaps the zone title or any stage node on the ladder.
+            val chestLabel = when {
+                hasClaimableStarChest && nextStarMilestone != null ->
+                    "$totalStars ★ · Chest READY!"
+                nextStarMilestone != null ->
+                    "$totalStars ★ · Chest at ${nextStarMilestone.starsRequired}"
+                else ->
+                    "$totalStars ★ · All chests opened!"
+            }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .weight(1f)
+                    .padding(top = 6.dp, bottom = 4.dp),
+                contentAlignment = Alignment.Center
             ) {
-                VerticalLevelLadder(
-                    theme = zoneTheme,
-                    modifier = Modifier.fillMaxSize(),
-                    listState = ladderListState,
-                    startLevel = currentZone.startLevel,
-                    endLevel = currentZone.endLevel,
-                    currentUnlockedLevel = currentUnlockedLevel,
-                    completedLevels = completedLevels,
-                    currentZone = currentZone,
-                    selectedZoneIndex = selectedZoneIndex,
-                    mascotBob = mascotBob,
-                    beaconPulse = beaconPulse,
-                    haloBreath = haloBreath,
-                    riverFlow = riverFlow,
-                    particleTime = particleTime,
-                    onLevelClick = { lvl ->
-                        soundManager.playLevelSelect()
-                        selectedLevelForDialog = lvl
-                    }
-                )
-
-                // Star Chest Meter Pill at top-center
-                val chestLabel = when {
-                    hasClaimableStarChest && nextStarMilestone != null ->
-                        "$totalStars ★ · Chest READY!"
-                    nextStarMilestone != null ->
-                        "$totalStars ★ · Chest at ${nextStarMilestone.starsRequired}"
-                    else ->
-                        "$totalStars ★ · All chests opened!"
-                }
                 Row(
                     modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 8.dp)
                         .defaultMinSize(minHeight = 48.dp)
                         .onGloballyPositioned { starChestBounds = it.boundsInRoot() }
-                        .shadow(10.dp, DesignTokens.ShapePill, spotColor = ToyGold)
+                        .shadow(8.dp, DesignTokens.ShapePill, spotColor = ToyGold)
                         .clip(DesignTokens.ShapePill)
                         .background(ToyPanelGradient)
                         .border(
@@ -385,7 +375,7 @@ fun CampaignScreen(
                             if (activeCoachId == "mapstars") onDismissCoach("mapstars")
                             showStarRoadDialog = true
                         }
-                        .padding(horizontal = 14.dp, vertical = 12.dp)
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
                         .testTag("star_road_open_button"),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
@@ -422,6 +412,34 @@ fun CampaignScreen(
                         }
                     }
                 }
+            }
+
+            // Full-Height Level Ladder Map (strictly below header + Star Chest meter)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+            ) {
+                VerticalLevelLadder(
+                    theme = zoneTheme,
+                    modifier = Modifier.fillMaxSize(),
+                    listState = ladderListState,
+                    startLevel = currentZone.startLevel,
+                    endLevel = currentZone.endLevel,
+                    currentUnlockedLevel = currentUnlockedLevel,
+                    completedLevels = completedLevels,
+                    currentZone = currentZone,
+                    selectedZoneIndex = selectedZoneIndex,
+                    mascotBob = mascotBob,
+                    beaconPulse = beaconPulse,
+                    haloBreath = haloBreath,
+                    riverFlow = riverFlow,
+                    particleTime = particleTime,
+                    onLevelClick = { lvl ->
+                        soundManager.playLevelSelect()
+                        selectedLevelForDialog = lvl
+                    }
+                )
 
                 // Atmospheric Zone-Specific Floating Particle Overlay
                 ZoneMapParticleOverlay(
@@ -571,14 +589,15 @@ fun CampaignScreen(
 }
 
 /**
- * Slimmer Toy Panel Zone Header (Step 3):
- * Zone emblem + Zone name (Baloo 2) + star progress bar "{zoneStars}/30".
+ * Toybox Sign-Board Zone Header:
+ * Zone emblem + outlined bold white zone name + progress line ("{completed}/10 stages" & stars).
  * Tapping anywhere on the header opens the 20-zone Toy Panel Overview grid.
  */
 @Composable
 private fun ToyZoneHeaderBar(
     zoneIndex: Int,
     zoneName: String,
+    zoneCompletedStages: Int,
     zoneStars: Int,
     theme: ZoneVisualTheme,
     onClick: () -> Unit
@@ -588,8 +607,17 @@ private fun ToyZoneHeaderBar(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 2.dp)
+            .shadow(6.dp, RoundedCornerShape(18.dp), spotColor = Color.Black)
             .clip(RoundedCornerShape(18.dp))
-            .background(ToyPanelGradient)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        ToyVioletPanelLight.copy(alpha = 0.92f),
+                        ToyVioletPanel.copy(alpha = 0.95f),
+                        ToyVioletPanelDark.copy(alpha = 0.96f)
+                    )
+                )
+            )
             .border(2.dp, ToyVioletPanelLight, RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
             .testTag("campaign_zone_pill_selector")
@@ -599,45 +627,58 @@ private fun ToyZoneHeaderBar(
     ) {
         Box(
             modifier = Modifier
-                .size(38.dp)
+                .size(40.dp)
                 .clip(CircleShape)
                 .background(Brush.verticalGradient(theme.bgSkyGradient))
-                .border(1.5.dp, Color.White.copy(alpha = 0.75f), CircleShape),
+                .border(1.5.dp, Color.White.copy(alpha = 0.8f), CircleShape),
             contentAlignment = Alignment.Center
         ) {
             ZoneEmblemArt(
                 zoneIndex = zoneIndex,
                 isUnlocked = true,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(28.dp)
             )
         }
 
         Column(modifier = Modifier.weight(1f)) {
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                OutlinedToyText(
+                    text = zoneName,
+                    fontSize = 18.sp,
+                    fillColor = Color.White,
+                    outlineColor = Color(0xFF2A0F40),
+                    outlineWidth = 1.2.dp,
+                    textAlign = TextAlign.Start,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.height(2.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = zoneName,
-                    fontFamily = Baloo2FontFamily,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 17.sp,
-                    color = CreamText,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
+                    text = "$zoneCompletedStages/10 stages",
+                    fontFamily = NunitoFontFamily,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 12.sp,
+                    color = CreamText.copy(alpha = 0.92f),
+                    maxLines = 1
                 )
-                Spacer(modifier = Modifier.width(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    ToyIcon(glyph = ToyGlyph.STAR, size = 14.dp, tint = ToyGold)
+                    ToyIcon(glyph = ToyGlyph.STAR, size = 13.dp, tint = ToyGold)
                     Text(
                         text = "$zoneStars/30",
                         fontFamily = Baloo2FontFamily,
-                        fontWeight = FontWeight.Black,
+                        fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp,
                         color = ToyGold
                     )
@@ -647,7 +688,7 @@ private fun ToyZoneHeaderBar(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
+                    .height(7.dp)
                     .clip(DesignTokens.ShapePill)
                     .background(ToyVioletPanelDark)
                     .border(1.dp, ToyVioletPanelLight.copy(alpha = 0.6f), DesignTokens.ShapePill)
@@ -665,7 +706,7 @@ private fun ToyZoneHeaderBar(
         ToyIcon(
             glyph = ToyGlyph.MAP,
             size = 18.dp,
-            tint = CreamText.copy(alpha = 0.85f)
+            tint = CreamText.copy(alpha = 0.9f)
         )
     }
 }
@@ -1051,7 +1092,10 @@ private fun VerticalLevelLadder(
     val backdropScrollOffset = (listState.firstVisibleItemIndex * MAP_ROW_HEIGHT_DP +
         listState.firstVisibleItemScrollOffset).toFloat()
 
+    val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(modifier = modifier.fillMaxSize()) {
+        // 1. Zone scenic background art
         Canvas(modifier = Modifier.fillMaxSize()) {
             with(ZoneEnvironmentRenderer) {
                 drawScenicBackground(
@@ -1064,11 +1108,29 @@ private fun VerticalLevelLadder(
             }
         }
 
+        // 2. Readability scrim (~20% soft dark overlay) behind the ladder area only
+        //    so white outlined numbers and gold stars pop cleanly on every zone.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color.Black.copy(alpha = 0.24f),
+                            Color.Black.copy(alpha = 0.18f),
+                            Color.Black.copy(alpha = 0.22f)
+                        )
+                    )
+                )
+        )
+
+        // 3. Winding path + stage nodes (104.dp uniform row rhythm)
+        //    Content padding: 20.dp below header (>=16.dp) and 100.dp + navBar above floating dock (>=96.dp).
         LazyColumn(
             state = listState,
             reverseLayout = true,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = 86.dp, bottom = 64.dp)
+            contentPadding = PaddingValues(top = 20.dp, bottom = 100.dp + navBarBottomPadding)
         ) {
             items(nodes, key = { it.stageNumber }) { node ->
                 val isUnlocked = node.stageNumber <= currentUnlockedLevel
@@ -1077,9 +1139,6 @@ private fun VerticalLevelLadder(
                 val stars = completedLevels[node.stageNumber] ?: 0
                 val prevNode = nodes.getOrNull(node.levelIndex - 1)
                 val nextNode = nodes.getOrNull(node.levelIndex + 1)
-                val animateNextFlow = nextNode != null &&
-                    nextNode.stageNumber == currentUnlockedLevel &&
-                    node.stageNumber < currentUnlockedLevel
 
                 BoxWithConstraints(
                     modifier = Modifier
@@ -1088,22 +1147,23 @@ private fun VerticalLevelLadder(
                 ) {
                     val availableWidth = maxWidth
                     val slotHalfWidth = (MAP_NODE_SLOT_WIDTH_DP / 2).dp
-                    val centerX = (availableWidth * node.xRatio)
-                        .coerceIn(slotHalfWidth, availableWidth - slotHalfWidth)
+                    val minCenterMargin = MAP_MIN_CENTER_MARGIN_DP.dp
+                    val centerX = if (availableWidth <= minCenterMargin * 2) {
+                        availableWidth / 2
+                    } else {
+                        (availableWidth * node.xRatio).coerceIn(minCenterMargin, availableWidth - minCenterMargin)
+                    }
 
+                    // Path drawn BEHIND the nodes through exact node centres
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         drawUnifiedMapPath(
                             xRatio = node.xRatio,
                             prevXRatio = prevNode?.xRatio,
                             nextXRatio = nextNode?.xRatio,
-                            isPrevSegmentTraversed = prevNode != null &&
+                            isPrevSegmentCompleted = prevNode != null &&
                                 prevNode.stageNumber <= currentUnlockedLevel && isUnlocked,
-                            isNextSegmentTraversed = nextNode != null &&
-                                isUnlocked && nextNode.stageNumber <= currentUnlockedLevel,
-                            accentColor = theme.primaryAccent,
-                            flowPhase = if (isCurrent || animateNextFlow) particleTime else 0f,
-                            animatePrevFlow = isCurrent,
-                            animateNextFlow = animateNextFlow
+                            isNextSegmentCompleted = nextNode != null &&
+                                isUnlocked && nextNode.stageNumber <= currentUnlockedLevel
                         )
                     }
 
@@ -1127,12 +1187,12 @@ private fun VerticalLevelLadder(
                         }
 
                         val petX = if (node.xRatio > 0.5f) {
-                            (centerX - 104.dp).coerceAtLeast(4.dp)
+                            (centerX - 102.dp).coerceAtLeast(10.dp)
                         } else {
-                            (centerX + 56.dp).coerceAtMost(availableWidth - 52.dp)
+                            (centerX + 48.dp).coerceAtMost((availableWidth - 64.dp).coerceAtLeast(10.dp))
                         }
                         Box(
-                            modifier = Modifier.offset(x = petX, y = 8.dp)
+                            modifier = Modifier.offset(x = petX, y = 18.dp)
                         ) {
                             MiniPetMapCompanion(
                                 pet = zonePet,
@@ -1164,89 +1224,80 @@ private fun VerticalLevelLadder(
 }
 
 /**
- * Draws this row's share of the unified winding path.
+ * Draws this row's share of the unified winding path through the EXACT geometric
+ * centres of the nodes using a C1/C2-continuous cubic S-curve split at row boundaries.
+ * - Completed segments: solid gold ribbon (~10.dp wide) with subtle outline & highlight.
+ * - Upcoming segments: evenly spaced soft white dots (6.dp diameter, alpha 0.45).
  */
 private fun DrawScope.drawUnifiedMapPath(
     xRatio: Float,
     prevXRatio: Float?,
     nextXRatio: Float?,
-    isPrevSegmentTraversed: Boolean,
-    isNextSegmentTraversed: Boolean,
-    accentColor: Color,
-    flowPhase: Float = 0f,
-    animatePrevFlow: Boolean = false,
-    animateNextFlow: Boolean = false
+    isPrevSegmentCompleted: Boolean,
+    isNextSegmentCompleted: Boolean
 ) {
     val w = size.width
     val h = size.height
-    val slotHalfPx = (MAP_NODE_SLOT_WIDTH_DP / 2).dp.toPx()
+    val minCenterPx = MAP_MIN_CENTER_MARGIN_DP.dp.toPx()
 
     fun centerXOf(ratio: Float): Float =
-        (w * ratio).coerceIn(slotHalfPx, w - slotHalfPx)
+        if (w <= minCenterPx * 2f) w / 2f else (w * ratio).coerceIn(minCenterPx, w - minCenterPx)
 
     val cx = centerXOf(xRatio)
     val cy = h / 2f
 
-    fun drawHalf(targetRatio: Float, toTop: Boolean, traversed: Boolean, flow: Boolean) {
-        val edgeX = (cx + centerXOf(targetRatio)) / 2f
-        val edgeY = if (toTop) 0f else h
-        val sag = 7.dp.toPx()
-        val curve = Path().apply {
-            moveTo(cx, cy)
-            quadraticBezierTo(
-                (cx + edgeX) / 2f,
-                (cy + edgeY) / 2f + sag,
-                edgeX,
-                edgeY
-            )
-        }
-        val ribbonColor = if (traversed) StoryGold else accentColor.copy(alpha = 0.62f)
-        drawPath(
-            path = curve,
-            color = (if (traversed) StoryGold else accentColor).copy(alpha = 0.16f),
-            style = Stroke(width = 34.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = curve,
-            color = StageCurtainEdge.copy(alpha = 0.55f),
-            style = Stroke(width = 26.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = curve,
-            color = ribbonColor,
-            style = Stroke(width = 18.dp.toPx(), cap = StrokeCap.Round)
-        )
-        drawPath(
-            path = curve,
-            color = if (traversed) Color(0xFFFFE9A8).copy(alpha = 0.85f) else Color.White.copy(alpha = 0.16f),
-            style = Stroke(width = 5.5.dp.toPx(), cap = StrokeCap.Round)
-        )
-        if (flow) {
-            val dashPx = 11.dp.toPx()
-            val gapPx = 12.dp.toPx()
-            val phase = (flowPhase * 70f) % (dashPx + gapPx)
-            drawPath(
-                path = curve,
-                color = Color(0xFFFFF3C4),
-                style = Stroke(
-                    width = 4.2.dp.toPx(),
-                    cap = StrokeCap.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashPx, gapPx), phase)
-                )
-            )
-        }
-        drawCircle(
-            color = ribbonColor,
-            radius = 5.dp.toPx(),
-            center = Offset(edgeX, edgeY)
-        )
-        drawCircle(
-            color = Color.White.copy(alpha = 0.85f),
-            radius = 2.dp.toPx(),
-            center = Offset(edgeX, edgeY)
-        )
+    fun cubicPoint(p0: Offset, c1: Offset, c2: Offset, p3: Offset, t: Float): Offset {
+        val u = 1f - t
+        val x = u * u * u * p0.x + 3f * u * u * t * c1.x + 3f * u * t * t * c2.x + t * t * t * p3.x
+        val y = u * u * u * p0.y + 3f * u * u * t * c1.y + 3f * u * t * t * c2.y + t * t * t * p3.y
+        return Offset(x, y)
     }
 
-    if (nextXRatio != null) drawHalf(nextXRatio, toTop = true, traversed = isNextSegmentTraversed, flow = animateNextFlow)
-    if (prevXRatio != null) drawHalf(prevXRatio, toTop = false, traversed = isPrevSegmentTraversed, flow = animatePrevFlow)
+    fun drawHalf(targetRatio: Float, toTop: Boolean, completed: Boolean) {
+        val targetCx = centerXOf(targetRatio)
+        val p0 = Offset(cx, cy)
+        val c1 = Offset(cx, if (toTop) h * 0.25f else h * 0.75f)
+        val c2 = Offset((3f * cx + targetCx) * 0.25f, if (toTop) h * 0.125f else h * 0.875f)
+        val p3 = Offset((cx + targetCx) * 0.5f, if (toTop) 0f else h)
+
+        if (completed) {
+            val curve = Path().apply {
+                moveTo(p0.x, p0.y)
+                cubicTo(c1.x, c1.y, c2.x, c2.y, p3.x, p3.y)
+            }
+            // Subtle dark casing so the gold ribbon stays crisp over bright zones
+            drawPath(
+                path = curve,
+                color = Color(0xFF3A2A20).copy(alpha = 0.48f),
+                style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Solid 10.dp gold ribbon
+            drawPath(
+                path = curve,
+                color = ToyGold,
+                style = Stroke(width = 10.dp.toPx(), cap = StrokeCap.Round)
+            )
+            // Soft inner specular gleam
+            drawPath(
+                path = curve,
+                color = Color(0xFFFFF3C4).copy(alpha = 0.72f),
+                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+            )
+        } else {
+            // Upcoming segment: soft 6.dp white dots (radius 3.dp), alpha 0.45
+            val dotRadius = 3.dp.toPx()
+            val sampleTs = floatArrayOf(0.28f, 0.58f, 0.88f)
+            for (t in sampleTs) {
+                val pt = cubicPoint(p0, c1, c2, p3, t)
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.45f),
+                    radius = dotRadius,
+                    center = pt
+                )
+            }
+        }
+    }
+
+    if (nextXRatio != null) drawHalf(nextXRatio, toTop = true, completed = isNextSegmentCompleted)
+    if (prevXRatio != null) drawHalf(prevXRatio, toTop = false, completed = isPrevSegmentCompleted)
 }
