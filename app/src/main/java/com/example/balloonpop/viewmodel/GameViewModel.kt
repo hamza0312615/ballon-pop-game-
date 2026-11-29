@@ -3120,6 +3120,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val addedCoins = 5
                 val newCoins = _uiState.value.coins + addedCoins
                 repository.setCoins(newCoins)
+                // Pass 37: publish the award to _uiState — applyScoreAndPop
+                // copies score, not coins, so without this the HUD stays
+                // stale and a second special pop recomputes from stale
+                // coins and overwrites this award in prefs.
+                _uiState.update { it.copy(coins = newCoins) }
                 // Pass 27: the popup used to claim a flat +50 even when the
                 // combo/multiplier paid up to 5x that. Show the true points.
                 addFloatingText(b.x, b.y, "+${b.type.points * comboMult} ⭐ +5🪙", Color(0xFFFFD700))
@@ -3129,6 +3134,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playRainbowPop()
                 val newCoins = _uiState.value.coins + 2
                 repository.setCoins(newCoins)
+                // Pass 37: publish the award to _uiState (see GOLDEN).
+                _uiState.update { it.copy(coins = newCoins) }
                 // Pass 27: show the true earned points, not a flat +30.
                 addFloatingText(b.x, b.y, "+${b.type.points * comboMult} 🌈 +2🪙", Color(0xFFB388FF))
                 applyScoreAndPop(b, comboMult)
@@ -3137,6 +3144,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playRocketSwoosh()
                 val newCoins = _uiState.value.coins + 3
                 repository.setCoins(newCoins)
+                // Pass 37: publish the award to _uiState (see GOLDEN).
+                _uiState.update { it.copy(coins = newCoins) }
                 // Pass 27: the label said +45 but this type pays 35 points —
                 // and the combo/multiplier scales it. Show the true points.
                 addFloatingText(b.x, b.y, "SPEED BONUS! 🚀 +${b.type.points * comboMult}", Color(0xFFFFB703))
@@ -3182,6 +3191,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playShieldCrack()
                 val newCoins = _uiState.value.coins + 3
                 repository.setCoins(newCoins)
+                // Pass 37: publish the award to _uiState (see GOLDEN).
+                _uiState.update { it.copy(coins = newCoins) }
                 // Pass 27: the label said +35 but this type pays 45 points —
                 // and the combo/multiplier scales it. Show the true points.
                 addFloatingText(b.x, b.y, "ARMOR BROKEN! 🛡️ +${b.type.points * comboMult}", Color(0xFFE2E8F0))
@@ -3221,6 +3232,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playPiggyJackpot()
                 val newCoins = _uiState.value.coins + 15
                 repository.setCoins(newCoins)
+                // Pass 37: publish the award to _uiState (see GOLDEN).
+                _uiState.update { it.copy(coins = newCoins) }
                 addFloatingText(b.x, b.y, "JACKPOT! 🐷 +15🪙", Color(0xFFF59E0B))
                 applyScoreAndPop(b, comboMult)
             }
