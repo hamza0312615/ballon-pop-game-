@@ -112,7 +112,11 @@ fun VictoryStageDialog(
     var locallyClaimedSlots by remember { mutableStateOf<Set<Int>>(emptySet()) }
 
     val isPerfect = missedCount == 0
-    val ribbonTitle = if (isPerfect) "PERFECT!" else "STAGE $level CLEARED!"
+    val ribbonTitle = when {
+        isPerfect -> "PERFECT!"
+        level <= 0 -> "CHALLENGE CLEARED!"
+        else -> "STAGE $level CLEARED!"
+    }
     val ribbonBrush = if (isPerfect) {
         Brush.horizontalGradient(listOf(HeroLimeTop, ToyGold, HeroLimeBottom))
     } else {

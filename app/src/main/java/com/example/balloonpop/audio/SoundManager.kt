@@ -327,11 +327,14 @@ internal class CentralSoundEngine(private val context: Context? = null) {
         scope.launch(Dispatchers.IO) {
             try {
                 pregenerateAllAudio()
+                if (isReleased) return@launch
                 exportAndLoadSoundPool()
             } catch (e: Exception) {
                 Log.e(TAG, "Error initializing sound effects", e)
             }
-            startFallbackMixerLoop()
+            if (!isReleased) {
+                startFallbackMixerLoop()
+            }
         }
     }
 
@@ -897,6 +900,7 @@ internal class CentralSoundEngine(private val context: Context? = null) {
             musicPlayer.release()
         } catch (_: Exception) {}
         mixerJob?.cancel()
+        scope.cancel()
         activeVoices.clear()
         pcmBuffers.clear()
         soundPoolIds.clear()

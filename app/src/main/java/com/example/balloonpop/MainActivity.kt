@@ -65,9 +65,9 @@ class MainActivity : ComponentActivity() {
         val initializeAds: () -> Unit = {
             if (!adsInitialized) {
                 adsInitialized = true
-                AdMobManager.initialize(this) {
-                    AdMobManager.loadInterstitialAd(this)
-                    AdMobManager.loadRewardedAd(this)
+                AdMobManager.initialize(applicationContext) {
+                    AdMobManager.loadInterstitialAd(applicationContext)
+                    AdMobManager.loadRewardedAd(applicationContext)
                 }
             }
         }
@@ -434,8 +434,11 @@ class MainActivity : ComponentActivity() {
                                             lifetimePops = uiState.lifetimePops,
                                             lifetimeMaxCombo = uiState.lifetimeMaxCombo,
                                             completedLevelsCount = uiState.completedLevels.size,
+                                            totalStars = uiState.completedLevels.values.sum(),
+                                            lifetimeSpecialPops = uiState.lifetimeSpecialPops,
                                             wheelSpins = uiState.wheelSpins,
                                             claimedQuests = uiState.claimedQuests,
+                                            onQuestProgress = { quest -> viewModel.questProgress(quest) },
                                             onClaimQuest = { quest -> viewModel.claimQuest(quest) },
                                             achievements = GameConstants.ACHIEVEMENTS,
                                             claimedAchievements = uiState.claimedAchievements,
@@ -598,7 +601,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        viewModel.onAppDestroyed()
+        if (isFinishing) {
+            viewModel.onAppDestroyed()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {

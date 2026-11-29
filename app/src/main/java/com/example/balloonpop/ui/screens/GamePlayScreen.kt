@@ -204,7 +204,7 @@ fun GamePlayScreen(
             objectiveSentence(currentRecipe)
         } else {
             when (gameMode) {
-                GameMode.CLASSIC -> "Pop balloons - 3 lives, max 5 misses!"
+                GameMode.CLASSIC -> "Pop balloons - 3 lives, don't let them escape!"
                 GameMode.TIME_RUSH -> "60 seconds - beat the clock!"
                 GameMode.ARCADE -> "Fast & wild - chase huge combos!"
                 GameMode.ZEN -> "No losing - pop and relax!"

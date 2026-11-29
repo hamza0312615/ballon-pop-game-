@@ -91,7 +91,7 @@ fun EndlessModeScreen(
                 title = "Classic Survival",
                 glyph = ToyGlyph.TARGET,
                 accent = ToyLimeMid,
-                ruleChips = listOf("3 lives", "5 misses ends it"),
+                ruleChips = listOf("3 lives", "Miss = -1 life"),
                 testTag = "mode_card_classic"
             ),
             EndlessDoorSpec(

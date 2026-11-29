@@ -25,6 +25,23 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.random.Random
 
+private val BOSS_HP_BRUSH = Brush.horizontalGradient(listOf(Color(0xFFB03060), Color(0xFFFFB703)))
+
+private class CanvasBrushCache {
+    var width: Float = 0f
+    var height: Float = 0f
+    var themeId: String = ""
+    var level: Int = -1
+    var frameKey: Int = 0
+    var bgBrush: Brush? = null
+    var orb1: Brush? = null
+    var orb2: Brush? = null
+    var freezeBrush: Brush? = null
+    var multBrush: Brush? = null
+    var rayBrushes: List<Brush> = emptyList()
+    var frameBrush: Brush? = null
+}
+
 @Composable
 fun GameCanvas(
     gameState: GameState,
@@ -86,19 +103,8 @@ fun GameCanvas(
     val reusablePath1 = remember { Path() }
     val reusablePath2 = remember { Path() }
 
-    // Cached gradients for zero-allocation rendering
-    var cachedWidth by remember { mutableFloatStateOf(0f) }
-    var cachedHeight by remember { mutableFloatStateOf(0f) }
-    var cachedBgBrush by remember(equippedTheme, currentLevel) { mutableStateOf<Brush?>(null) }
-    var cachedOrb1 by remember { mutableStateOf<Brush?>(null) }
-    var cachedOrb2 by remember { mutableStateOf<Brush?>(null) }
-    // Pass 15: fullscreen effect brushes cached by size (were rebuilt every frame)
-    var cachedFreezeBrush by remember { mutableStateOf<Brush?>(null) }
-    var cachedMultBrush by remember { mutableStateOf<Brush?>(null) }
-    var cachedRayBrushes by remember { mutableStateOf<List<Brush>>(emptyList()) }
-    // Pass 17: playfield frame border brush (static per size + frame colours)
-    var cachedFrameBrush by remember { mutableStateOf<Brush?>(null) }
-    var cachedFrameKey by remember { mutableStateOf(0) }
+    // Cached gradients in plain non-snapshot holder so draw phase never mutates Compose state
+    val brushCache = remember { CanvasBrushCache() }
 
     Canvas(
         modifier = modifier
@@ -126,10 +132,20 @@ fun GameCanvas(
         @Suppress("UNUSED_VARIABLE")
         val tick = frameTick
 
-        // Update cached background brushes when size or level changes
-        if (size.width != cachedWidth || size.height != cachedHeight || cachedBgBrush == null || cachedFrameKey != equippedFrame.borderColors.hashCode()) {
-            cachedWidth = size.width
-            cachedHeight = size.height
+        // Update cached background brushes when size, theme, level, or frame changes
+        val currentFrameKey = equippedFrame.borderColors.hashCode()
+        if (size.width != brushCache.width ||
+            size.height != brushCache.height ||
+            brushCache.bgBrush == null ||
+            brushCache.themeId != equippedTheme.id ||
+            brushCache.level != currentLevel ||
+            brushCache.frameKey != currentFrameKey
+        ) {
+            brushCache.width = size.width
+            brushCache.height = size.height
+            brushCache.themeId = equippedTheme.id
+            brushCache.level = currentLevel
+            brushCache.frameKey = currentFrameKey
             // Pass 30 (audit U4): floating-text size scales with canvas
             // width instead of the fixed 38f px it was created with —
             // huge on small phones, tiny on tablets. ~0.038 x width
@@ -153,36 +169,35 @@ fun GameCanvas(
             } else {
                 equippedTheme.gradientColors
             }
-            cachedBgBrush = Brush.verticalGradient(themeColors)
-            cachedOrb1 = Brush.radialGradient(
+            brushCache.bgBrush = Brush.verticalGradient(themeColors)
+            brushCache.orb1 = Brush.radialGradient(
                 colors = listOf(Color(0x282F6DB3), Color.Transparent),
                 center = Offset(size.width * 0.2f, size.height * 0.3f),
                 radius = size.width * 0.6f
             )
-            cachedOrb2 = Brush.radialGradient(
+            brushCache.orb2 = Brush.radialGradient(
                 colors = listOf(Color(0x28C93A5E), Color.Transparent),
                 center = Offset(size.width * 0.85f, size.height * 0.7f),
                 radius = size.width * 0.7f
             )
-            cachedFreezeBrush = Brush.radialGradient(
+            brushCache.freezeBrush = Brush.radialGradient(
                 colors = listOf(Color.Transparent, Color(0x254A90C4), Color(0x6000B4D8)),
                 center = Offset(size.width / 2f, size.height / 2f),
                 radius = size.maxDimension / 1.4f
             )
-            cachedMultBrush = Brush.radialGradient(
+            brushCache.multBrush = Brush.radialGradient(
                 colors = listOf(Color.Transparent, Color(0x20FFD700), Color(0x50FFA000)),
                 center = Offset(size.width / 2f, size.height / 2f),
                 radius = size.maxDimension / 1.5f
             )
-            cachedFrameBrush = if (equippedFrame.borderColors.size >= 2) {
+            brushCache.frameBrush = if (equippedFrame.borderColors.size >= 2) {
                 Brush.linearGradient(
                     colors = equippedFrame.borderColors,
                     start = Offset(0f, 0f),
                     end = Offset(size.width, size.height)
                 )
             } else null
-            cachedFrameKey = equippedFrame.borderColors.hashCode()
-            cachedRayBrushes = (0..4).map { i ->
+            brushCache.rayBrushes = (0..4).map { i ->
                 val rayAngle = (22f + i * 14f) * (kotlin.math.PI.toFloat() / 180f)
                 val rayLength = size.height * 0.95f
                 val startX = size.width * 0.20f + i * 15f
@@ -208,7 +223,7 @@ fun GameCanvas(
 
         // 1. Draw Zone Environment Gameplay Background
         drawRect(
-            brush = cachedBgBrush ?: Brush.verticalGradient(
+            brush = brushCache.bgBrush ?: Brush.verticalGradient(
                 listOf(
                     Color(0xFF080B1C),
                     Color(0xFF0F1532),
@@ -234,7 +249,7 @@ fun GameCanvas(
             val rayLength = h * 0.95f
             val startX = w * 0.20f + i * 15f
             drawLine(
-                brush = cachedRayBrushes.getOrNull(i) ?: Brush.linearGradient(
+                brush = brushCache.rayBrushes.getOrNull(i) ?: Brush.linearGradient(
                     colors = listOf(Color(0x28FFD700), Color(0x1238BDF8), Color.Transparent),
                     start = Offset(startX, 0f),
                     end = Offset(startX + kotlin.math.cos(rayAngle) * rayLength, kotlin.math.sin(rayAngle) * rayLength)
@@ -246,8 +261,8 @@ fun GameCanvas(
         }
 
         // Radial ambient glow orbs for depth
-        cachedOrb1?.let { drawRect(brush = it) }
-        cachedOrb2?.let { drawRect(brush = it) }
+        brushCache.orb1?.let { drawRect(brush = it) }
+        brushCache.orb2?.let { drawRect(brush = it) }
 
         // Drifting soft twilight clouds
         for (c in 0..3) {
@@ -295,14 +310,14 @@ fun GameCanvas(
         }
 
         // Ambient Luminous Neon Orbs for Depth and Polish
-        cachedOrb1?.let {
+        brushCache.orb1?.let {
             drawCircle(
                 brush = it,
                 radius = size.width * 0.6f,
                 center = Offset(size.width * 0.2f, size.height * 0.3f)
             )
         }
-        cachedOrb2?.let {
+        brushCache.orb2?.let {
             drawCircle(
                 brush = it,
                 radius = size.width * 0.7f,
@@ -633,7 +648,7 @@ fun GameCanvas(
         // 7. Freeze Icy Vignette (Pass 15: cached brush)
         if (isFreezeActive) {
             drawRect(
-                brush = cachedFreezeBrush ?: Brush.radialGradient(
+                brush = brushCache.freezeBrush ?: Brush.radialGradient(
                     colors = listOf(Color.Transparent, Color(0x254A90C4), Color(0x6000B4D8)),
                     center = Offset(size.width / 2f, size.height / 2f),
                     radius = size.maxDimension / 1.4f
@@ -644,7 +659,7 @@ fun GameCanvas(
         // 8. Multiplier Golden Vignette (Pass 15: cached brush)
         if (isMultiplierActive) {
             drawRect(
-                brush = cachedMultBrush ?: Brush.radialGradient(
+                brush = brushCache.multBrush ?: Brush.radialGradient(
                     colors = listOf(Color.Transparent, Color(0x20FFD700), Color(0x50FFA000)),
                     center = Offset(size.width / 2f, size.height / 2f),
                     radius = size.maxDimension / 1.5f
@@ -660,7 +675,7 @@ fun GameCanvas(
         }
 
         // 9. Draw Equipped Aesthetic Playfield Frame
-        drawAestheticFrame(equippedFrame, cachedFrameBrush)
+        drawAestheticFrame(equippedFrame, brushCache.frameBrush)
 
         drawContext.canvas.restore()
     }
@@ -696,14 +711,14 @@ private fun DrawScope.drawStylizedBalloon(
                     drawCatBalloon(b, emojiPaint, path1, path2)
                 }
                 else -> {
-                    drawRoundBalloonWithFace(b, emojiPaint)
+                    drawRoundBalloonWithFace(b, emojiPaint, path1)
                 }
             }
         }
     }
 }
 
-private fun DrawScope.drawRoundBalloonWithFace(b: Balloon, emojiPaint: Paint) {
+private fun DrawScope.drawRoundBalloonWithFace(b: Balloon, emojiPaint: Paint, reusablePath: Path) {
     val r = b.radius
     val x = b.x
     val y = b.y
@@ -935,7 +950,7 @@ private fun DrawScope.drawRoundBalloonWithFace(b: Balloon, emojiPaint: Paint) {
             emojiPaint
         )
     } else {
-        drawFaceExpressionsZeroAlloc(b)
+        drawFaceExpressionsZeroAlloc(b, reusablePath)
     }
 
     // Mega Boss Health Bar
@@ -954,7 +969,7 @@ private fun DrawScope.drawRoundBalloonWithFace(b: Balloon, emojiPaint: Paint) {
         // Bar fill
         val hpPercent = (b.hp.toFloat() / b.maxHp.toFloat()).coerceIn(0f, 1f)
         drawRoundRect(
-            brush = Brush.horizontalGradient(listOf(Color(0xFFB03060), Color(0xFFFFB703))),
+            brush = BOSS_HP_BRUSH,
             topLeft = Offset(barX + 1f, barY + 1f),
             size = Size((barW - 2f) * hpPercent, barH - 2f),
             cornerRadius = CornerRadius(4f, 4f)
@@ -962,7 +977,7 @@ private fun DrawScope.drawRoundBalloonWithFace(b: Balloon, emojiPaint: Paint) {
     }
 }
 
-private fun DrawScope.drawFaceExpressionsZeroAlloc(b: Balloon) {
+private fun DrawScope.drawFaceExpressionsZeroAlloc(b: Balloon, reusablePath: Path) {
     val x = b.x
     val y = b.y
     val r = b.radius
@@ -1036,12 +1051,11 @@ private fun DrawScope.drawFaceExpressionsZeroAlloc(b: Balloon) {
             )
 
             // Cute smiling open mouth with pink tongue
-            val mouthPath = Path().apply {
-                moveTo(x - r * 0.15f, y + r * 0.12f)
-                quadraticTo(x, y + r * 0.32f, x + r * 0.15f, y + r * 0.12f)
-                close()
-            }
-            drawPath(mouthPath, color = Color(0xFF1E0A12))
+            reusablePath.reset()
+            reusablePath.moveTo(x - r * 0.15f, y + r * 0.12f)
+            reusablePath.quadraticTo(x, y + r * 0.32f, x + r * 0.15f, y + r * 0.12f)
+            reusablePath.close()
+            drawPath(reusablePath, color = Color(0xFF1E0A12))
             drawCircle(Color(0xFFFF5D8F), radius = r * 0.06f, center = Offset(x, y + r * 0.24f))
         }
         BalloonShapeStyle.FUNNY -> {
@@ -1528,7 +1542,7 @@ private fun DrawScope.drawAestheticFrame(frame: PlayFrame, frameBrush: Brush? = 
 
     // Bottom-Right Corner Bracket
     drawLine(cornerColor, Offset(w - inset - cornerLen, h - inset - 4f), Offset(w - inset - 4f, h - inset - 4f), strokeWidth = 5f, cap = StrokeCap.Round)
-    drawLine(cornerColor, Offset(w - inset - 4f, h - inset - 4f), Offset(w - inset - 4f, h - inset - 4f), strokeWidth = 5f, cap = StrokeCap.Round)
+    drawLine(cornerColor, Offset(w - inset - 4f, h - inset - 4f), Offset(w - inset - 4f, h - inset - cornerLen), strokeWidth = 5f, cap = StrokeCap.Round)
     drawCircle(cornerColor, radius = 4f, center = Offset(w - inset - 4f, h - inset - 4f))
 }
 

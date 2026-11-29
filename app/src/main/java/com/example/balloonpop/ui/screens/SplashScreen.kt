@@ -88,6 +88,16 @@ fun SplashScreen(
         )
     }
 
+    var hasFinished by remember { mutableStateOf(false) }
+    val finishOnce = remember(onSplashFinished) {
+        {
+            if (!hasFinished) {
+                hasFinished = true
+                onSplashFinished()
+            }
+        }
+    }
+
     // Smooth progress animation over 2.2 seconds
     LaunchedEffect(Unit) {
         val startTime = System.currentTimeMillis()
@@ -102,7 +112,7 @@ fun SplashScreen(
             if (fraction >= 1f) {
                 isReadyToStart = true
                 delay(300L)
-                onSplashFinished()
+                finishOnce()
                 break
             }
             delay(16L)
@@ -162,7 +172,7 @@ fun SplashScreen(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
             ) {
-                onSplashFinished()
+                finishOnce()
             }
             .testTag("splash_screen_root")
     ) {

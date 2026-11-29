@@ -596,6 +596,7 @@ class GameRepository(context: Context) {
     fun setWideAssistEnabled(enabled: Boolean) = prefs.edit().putBoolean("setting_wide_assist", enabled).apply()
 
     fun resetAllData() {
+        pendingLifetimePops = 0
         prefs.edit().clear().apply()
         saveIntegritySignature()
     }

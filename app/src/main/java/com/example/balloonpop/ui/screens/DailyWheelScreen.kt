@@ -299,9 +299,9 @@ fun DailyWheelScreen(
                             modifier = Modifier.fillMaxWidth(0.92f)
                         )
 
-                        if (!isFreeReady && instantSpinsUsedToday < instantSpinDailyCap) {
+                        if (!isFreeReady) {
                             JewelButton(
-                                text = "INSTANT SPIN ($instantSpinsUsedToday/$instantSpinDailyCap today)",
+                                text = "INSTANT SPIN (50 Coins)",
                                 onClick = onSpinInstant,
                                 enabled = !isSpinning,
                                 style = JewelButtonStyle.PLUM,

@@ -132,8 +132,8 @@ fun ShopScreen(
     onClearBanner: () -> Unit = {},
     onClose: () -> Unit,
     // Pass 32 Step 8 optional wiring for embedded Skills tab + Watch Ad daily counter + TopBar
-    equippedSkillId: String = "skill_hammer_slide",
-    unlockedSkills: Set<String> = setOf("skill_hammer_slide"),
+    equippedSkillId: String = "skill_slice",
+    unlockedSkills: Set<String> = setOf("skill_slice"),
     skillLevels: Map<String, Int> = emptyMap(),
     onEquipSkill: (String) -> Unit = {},
     onUnlockSkill: (PlayerSkill) -> Unit = {},

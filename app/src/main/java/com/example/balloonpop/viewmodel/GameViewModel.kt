@@ -266,6 +266,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var stageReviveUsesCount = 0
     private var stageBombTapCount = 0
     private var stageConsolationPaid = false
+    private var customChallengeTimeLimit: Int = 60
     private var uiSyncAccumulator = 0f
     private var sessionBaselineHighScore = 0
     private var preStageMissionProgress: Map<String, Int> = emptyMap()
@@ -586,7 +587,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             canClaim = false
         } else {
             val daysDiff = try {
-                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+                    timeZone = java.util.TimeZone.getTimeZone("UTC")
+                }
                 val d1 = sdf.parse(lastClaim)
                 val d2 = sdf.parse(todayStr)
                 if (d1 != null && d2 != null) {
@@ -811,6 +814,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun resetAllData() {
+        timerJob?.cancel()
+        rushBannerJob?.cancel()
+        internalSkillEnergy = 0f
+        internalSkillCooldown = 0f
         repository.resetAllData()
         loadSavedData()
         sound.playStageClear()
@@ -821,13 +828,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 equippedHammerId = "hammer_wood",
                 equippedFrameId = "frame_minimal",
                 equippedBladeId = "blade_classic",
-                equippedThemeId = "theme_obsidian",
                 unlockedHammers = setOf("hammer_wood"),
                 unlockedFrames = setOf("frame_minimal"),
                 unlockedBlades = setOf("blade_classic"),
                 unlockedBalloonSkins = setOf("balloon_classic"),
                 equippedBalloonSkinId = "balloon_classic",
-                unlockedThemes = setOf("theme_obsidian"),
                 completedLevels = emptyMap(),
                 lifetimePops = 0,
                 // Pass 29: reset the special-pops counter with the other stats.
@@ -845,19 +850,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateTo(screen: CurrentScreen) {
         val state = _uiState.value
-        if (state.currentScreen == CurrentScreen.GAMEPLAY &&
-            screen != CurrentScreen.GAMEPLAY &&
-            (state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) &&
-            state.gameMode != GameMode.CAMPAIGN
-        ) {
-            finishEndlessRun(saveBest = true)
+        val leavingGameplay = state.currentScreen == CurrentScreen.GAMEPLAY && screen != CurrentScreen.GAMEPLAY
+        if (leavingGameplay) {
+            timerJob?.cancel()
+            rushBannerJob?.cancel()
+            repository.flushLifetimePops()
+            if ((state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) &&
+                state.gameMode != GameMode.CAMPAIGN
+            ) {
+                finishEndlessRun(saveBest = true)
+            }
         }
         if (screen == CurrentScreen.HOME) {
             sound.playDialogClose()
         } else {
             sound.playDialogOpen()
         }
-        _uiState.update { it.copy(currentScreen = screen, activeCoachId = null) }
+        val shouldResetCampaignSession = leavingGameplay &&
+            state.gameMode == GameMode.CAMPAIGN &&
+            (state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED)
+        _uiState.update {
+            it.copy(
+                currentScreen = screen,
+                activeCoachId = null,
+                gameState = if (shouldResetCampaignSession) GameState.MENU else it.gameState,
+                boosterBuyOpen = if (leavingGameplay) false else it.boosterBuyOpen
+            )
+        }
         if (screen == CurrentScreen.CAMPAIGN_MAP && _uiState.value.completedLevels.isNotEmpty()) {
             tryTriggerCoach("mapstars")
         } else if (screen == CurrentScreen.HOME) {
@@ -1340,6 +1359,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val clampedTime = timeSeconds.coerceIn(5, 120)
         val clampedPops = targetBalloons.coerceIn(5, 150)
         val clampedMisses = maxMisses.coerceIn(1, 20)
+        customChallengeTimeLimit = clampedTime
 
         _uiState.update {
             it.copy(
@@ -1431,8 +1451,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // pending kindness assist apply here exactly as on a fresh start.
             applyCampaignStartBonuses(levelNum)
         } else {
+            val resetTime = when {
+                state.gameMode == GameMode.TIME_RUSH -> 60
+                state.gameMode == GameMode.CAMPAIGN && levelNum == 0 -> customChallengeTimeLimit
+                else -> 0
+            }
             _uiState.update {
                 it.copy(
+                    timeLeft = resetTime,
                     missedCount = 0
                 )
             }
@@ -3337,8 +3363,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         repository.updateLifetimeHighScore(updatedScore)
 
         var shouldClearStage = false
+        var shouldClearCustomChallenge = false
         _uiState.update { current ->
             val isCampaign = current.gameMode == GameMode.CAMPAIGN && current.currentLevel > 0
+            val isCustomChallenge = current.gameMode == GameMode.CAMPAIGN && current.currentLevel == 0
             val countsTowardGoal = if (isCampaign && current.currentObjectiveType == StageObjectiveType.COLOUR_FOCUS) {
                 b.isFocusTarget
             } else {
@@ -3349,6 +3377,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // (CAMPAIGN mode, level 0) out of the campaign clear path.
             if (isCampaign && updatedPopped >= current.targetPops) {
                 shouldClearStage = true
+            } else if (isCustomChallenge && updatedPopped >= current.targetPops) {
+                shouldClearCustomChallenge = true
             }
             current.copy(
                 score = updatedScore,
@@ -3376,9 +3406,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Campaign Stage Win Check
+        // Campaign Stage / Custom Challenge Win Check
         if (shouldClearStage) {
             stageClear()
+        } else if (shouldClearCustomChallenge) {
+            customChallengeClear()
         }
     }
 
@@ -3547,9 +3579,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         //     the bolt and silently did nothing).
         val needsTargets = booster == InGameBooster.THUNDER_STRIKE ||
             booster == InGameBooster.HAMMER_SMASH ||
-            booster == InGameBooster.TORNADO_VORTEX
+            booster == InGameBooster.TORNADO_VORTEX ||
+            booster == InGameBooster.COLOR_BOMB
         if (needsTargets) {
-            val hasTargets = synchronized(balloons) { balloons.any { !it.popped } }
+            val hasTargets = synchronized(balloons) {
+                if (booster == InGameBooster.COLOR_BOMB) {
+                    balloons.any { !it.popped && it.type != BalloonType.BOMB }
+                } else {
+                    balloons.any { !it.popped }
+                }
+            }
             if (!hasTargets) {
                 sound.playPurchaseFail()
                 _uiState.update { it.copy(bannerMessage = "No balloons on screen for ${booster.name.replace('_', ' ')}!") }
@@ -3868,6 +3907,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // (the kindness assist re-arms from zero) and extends the persisted
         // win streak that fuels the next stage's +5s.
         repository.setStageFailCount(lvl.level, 0)
+        repository.setAssistPending(lvl.level, false)
+        repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
         val newWinStreak = repository.getWinStreak() + 1
         repository.setWinStreak(newWinStreak)
 
@@ -3932,6 +3973,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 earnedGemsThisSession = paidGems,
                 earnedStarsThisLevel = stars,
                 lifetimeHighScore = repository.getLifetimeHighScore(),
+                lifetimeMaxCombo = repository.getLifetimeMaxCombo(),
                 isNewHighScoreAchieved = isHighScore,
                 previousHighScore = sessionBaselineHighScore,
                 shouldPromptFirstClearNotification = wasFirstLevelCompleted,
@@ -3940,6 +3982,42 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 stageAdvancedMissions = advancedMissions,
                 steadyHandsBonusEarned = steadyHandsBonus,
                 steadyHandsMissedCount = _uiState.value.missedCount
+            )
+        }
+    }
+
+    private fun customChallengeClear() {
+        if (_uiState.value.gameState != GameState.PLAYING) return
+        if (_uiState.value.gameMode != GameMode.CAMPAIGN || _uiState.value.currentLevel != 0) return
+
+        repository.flushLifetimePops()
+        timerJob?.cancel()
+
+        val finalScore = _uiState.value.score
+        repository.updateLifetimeHighScore(finalScore)
+        repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
+
+        val isHighScore = _uiState.value.isNewHighScoreAchieved ||
+            (finalScore > sessionBaselineHighScore && sessionBaselineHighScore > 0)
+        if (isHighScore) {
+            sound.playHighScoreFanfare()
+        } else {
+            sound.playStageClear()
+        }
+
+        _uiState.update {
+            it.copy(
+                gameState = GameState.LEVELCLEAR,
+                score = finalScore,
+                earnedCoinsThisSession = 0,
+                earnedGemsThisSession = 0,
+                earnedStarsThisLevel = 3,
+                lifetimeHighScore = repository.getLifetimeHighScore(),
+                lifetimeMaxCombo = repository.getLifetimeMaxCombo(),
+                isNewHighScoreAchieved = isHighScore,
+                previousHighScore = sessionBaselineHighScore,
+                stageAdvancedMissions = emptyList(),
+                steadyHandsBonusEarned = 0
             )
         }
     }
@@ -4028,6 +4106,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun finishEndlessRun(saveBest: Boolean = true) {
         val state = _uiState.value
         if (state.gameMode == GameMode.CAMPAIGN) return
+        repository.flushLifetimePops()
         timerJob?.cancel()
         if (saveBest && state.score > 0) {
             repository.updateEndlessHighScore(state.gameMode.name, state.score)

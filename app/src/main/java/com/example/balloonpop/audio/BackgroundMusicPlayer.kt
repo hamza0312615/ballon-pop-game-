@@ -8,6 +8,7 @@ import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Build
 import kotlinx.coroutines.*
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -27,14 +28,14 @@ class BackgroundMusicPlayer(private val context: Context? = null) {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private var musicJob: Job? = null
 
-    private var audioTrack: AudioTrack? = null
-    private var isPlaying = false
-    private var isMuted = false
-    private var isAppInForeground = true
-    private var hasAudioFocus = true
-    private var isDucked = false
-    private var isReleased = false
-    private var volume = 0.40f
+    @Volatile private var audioTrack: AudioTrack? = null
+    @Volatile private var isPlaying = false
+    @Volatile private var isMuted = false
+    @Volatile private var isAppInForeground = true
+    @Volatile private var hasAudioFocus = true
+    @Volatile private var isDucked = false
+    @Volatile private var isReleased = false
+    @Volatile private var volume = 0.40f
 
     private val audioManager = context?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
     private var focusRequest: AudioFocusRequest? = null
@@ -65,13 +66,13 @@ class BackgroundMusicPlayer(private val context: Context? = null) {
         }
     }
 
-    private var currentTheme: MusicTheme = MusicTheme.MEADOW_JOY
+    @Volatile private var currentTheme: MusicTheme = MusicTheme.MEADOW_JOY
     val theme: MusicTheme get() = currentTheme
     val playing: Boolean get() = isPlaying
     val muted: Boolean get() = isMuted
     val currentVolume: Float get() = volume
 
-    private val pregeneratedTracks = mutableMapOf<MusicTheme, ShortArray>()
+    private val pregeneratedTracks = ConcurrentHashMap<MusicTheme, ShortArray>()
 
     init {
         scope.launch(Dispatchers.Default) {
@@ -79,13 +80,16 @@ class BackgroundMusicPlayer(private val context: Context? = null) {
             try {
                 pregeneratedTracks[MusicTheme.MEADOW_JOY] = generateTrackPcm(MusicTheme.MEADOW_JOY)
             } catch (_: Exception) {}
+            if (isReleased) return@launch
             startMusicLoop()
 
             // Lazily generate remaining themes in background with low contention
             for (theme in MusicTheme.values()) {
+                if (isReleased) break
                 if (theme == MusicTheme.MEADOW_JOY) continue
                 try {
                     delay(50)
+                    if (isReleased) break
                     pregeneratedTracks[theme] = generateTrackPcm(theme)
                 } catch (_: Exception) {}
             }

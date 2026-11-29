@@ -291,6 +291,10 @@ object AdMobManager {
     }
 
     private fun displayAppOpenAd(activity: Activity, ad: AppOpenAd, onDismiss: () -> Unit) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            onDismiss()
+            return
+        }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "App Open Ad dismissed")
@@ -373,6 +377,11 @@ object AdMobManager {
         // At most 1 interstitial per ~3 minutes, and never right after another ad
         if (!force && (now - lastInterstitialShownTimeMillis < INTERSTITIAL_COOLDOWN_MS || now - lastAnyAdClosedTimeMillis < 60_000L)) {
             Log.d(TAG, "Skipping interstitial due to 3-min cooldown (${(now - lastInterstitialShownTimeMillis) / 1000}s elapsed)")
+            onDismiss()
+            return
+        }
+
+        if (activity.isFinishing || activity.isDestroyed) {
             onDismiss()
             return
         }
@@ -488,14 +497,18 @@ object AdMobManager {
         }
 
         // If ad is currently loading, show feedback and display once ready
-        Toast.makeText(activity, "Loading reward ad, please wait...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(activity.applicationContext, "Loading reward ad, please wait...", Toast.LENGTH_SHORT).show()
         loadRewardedAd(activity.applicationContext) {
+            if (activity.isFinishing || activity.isDestroyed) {
+                onDismiss()
+                return@loadRewardedAd
+            }
             val freshAd = rewardedAd
             if (freshAd != null) {
                 displayRewardedAd(activity, freshAd, onRewardEarned, onDismiss)
             } else {
                 Toast.makeText(
-                    activity,
+                    activity.applicationContext,
                     "Ad is currently preparing. Please tap again in a moment!",
                     Toast.LENGTH_LONG
                 ).show()
@@ -510,6 +523,10 @@ object AdMobManager {
         onRewardEarned: (RewardItem?) -> Unit,
         onDismiss: () -> Unit
     ) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            onDismiss()
+            return
+        }
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
             override fun onAdDismissedFullScreenContent() {
                 Log.d(TAG, "Rewarded Ad dismissed")

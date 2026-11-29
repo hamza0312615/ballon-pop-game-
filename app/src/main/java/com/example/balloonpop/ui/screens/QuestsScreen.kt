@@ -56,6 +56,9 @@ fun QuestsScreen(
     claimedQuests: Set<String>,
     onClaimQuest: (QuestItem) -> Unit,
     onClose: () -> Unit,
+    totalStars: Int = completedLevelsCount * 3,
+    lifetimeSpecialPops: Int = 0,
+    onQuestProgress: ((QuestItem) -> Int)? = null,
     achievements: List<AchievementItem> = emptyList(),
     claimedAchievements: Set<String> = emptySet(),
     onAchievementProgress: (AchievementItem) -> Int = { 0 },
@@ -76,19 +79,25 @@ fun QuestsScreen(
     }
 
     // Legacy quests whose target is already met and not yet claimed (migration grace rows)
-    val claimableLegacyQuests = remember(lifetimePops, lifetimeMaxCombo, completedLevelsCount, wheelSpins, claimedQuests) {
+    val claimableLegacyQuests = remember(
+        lifetimePops,
+        lifetimeMaxCombo,
+        completedLevelsCount,
+        totalStars,
+        lifetimeSpecialPops,
+        wheelSpins,
+        claimedQuests,
+        onQuestProgress
+    ) {
         GameConstants.DEFAULT_QUESTS.filter { quest ->
             if (claimedQuests.contains(quest.id)) return@filter false
-            val prog = when (quest.id) {
-                "quest_pop_50" -> lifetimePops
-                "quest_pop_200" -> lifetimePops
-                "quest_combo_5" -> lifetimeMaxCombo
-                "quest_combo_10" -> lifetimeMaxCombo
+            val prog = onQuestProgress?.invoke(quest) ?: when (quest.id) {
+                "quest_pop_50", "quest_pop_200" -> lifetimePops
+                "quest_combo_5", "quest_combo_10" -> lifetimeMaxCombo
                 "quest_spin_wheel" -> wheelSpins
-                "quest_stage_5" -> completedLevelsCount
-                "quest_stage_10" -> completedLevelsCount
-                "quest_stage_clear_3star" -> completedLevelsCount
-                "quest_stars_15" -> completedLevelsCount * 3
+                "quest_stage_5", "quest_stage_10", "quest_stage_clear_3star" -> completedLevelsCount
+                "quest_stars_15" -> totalStars
+                "quest_special_pop_10" -> lifetimeSpecialPops
                 else -> lifetimePops
             }
             prog >= quest.target
