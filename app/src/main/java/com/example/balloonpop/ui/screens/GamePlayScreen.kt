@@ -1023,7 +1023,14 @@ fun GamePlayScreen(
         if (gameplayCoach != null) {
             val (coachText, targetRect, bubbleAtBottom) = when (gameplayCoach) {
                 "miss" -> Triple("Don't let too many balloons escape!", goalPillBounds, true)
-                "bomb" -> Triple("Dodge dark bombs - they cost hearts!", heartsBounds, true)
+                // Pass 39: the text is mode-aware — in TIME_RUSH a bomb
+                // costs 20 points, not a life (GameViewModel popBalloon
+                // TIME_RUSH branch); every other bomb mode costs a heart.
+                "bomb" -> Triple(
+                    if (gameMode == GameMode.TIME_RUSH) "Dodge dark bombs - they cost 20 points!"
+                    else "Dodge dark bombs - they cost hearts!",
+                    heartsBounds, true
+                )
                 "colour" -> Triple("Pop only the marked colour balloons!", goalPillBounds, true)
                 "boss" -> Triple("Boss stage! Tap the Mega Boss!", bossBarBounds ?: goalPillBounds, true)
                 "skill" -> Triple("Skill full! Tap SKILL to unleash!", skillBtnBounds, false)
