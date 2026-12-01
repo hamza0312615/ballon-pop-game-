@@ -95,6 +95,20 @@ object AdMobManager {
     private var rewardedAd: RewardedAd? = null
     private var isRewardedLoading = false
 
+    // Pass 40: callbacks waiting on an in-flight rewarded load. loadRewardedAd
+    // used to invoke onLoaded immediately even while a load was in progress,
+    // so showRewardedAd's "wait for the load" branch never actually waited —
+    // a tap while loading always ended in "tap again in a moment".
+    private val rewardedLoadWaiters = mutableListOf<() -> Unit>()
+
+    /** Pass 40: release every callback queued while a rewarded load was in flight. */
+    private fun drainRewardedLoadWaiters() {
+        if (rewardedLoadWaiters.isEmpty()) return
+        val waiters = rewardedLoadWaiters.toList()
+        rewardedLoadWaiters.clear()
+        waiters.forEach { it() }
+    }
+
     private val _isShowingAdFlow = kotlinx.coroutines.flow.MutableStateFlow(false)
     val isShowingAdFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = _isShowingAdFlow
 
@@ -319,7 +333,21 @@ object AdMobManager {
                 setAdShowingState(true)
             }
         }
-        ad.show(activity)
+        // Pass 40: mark the ad as showing synchronously. isShowingAd used to
+        // flip only in onAdShowedFullScreenContent (async), so two rapid show
+        // calls could both reach ad.show() on the same cached instance — the
+        // second show fails and the first caller's onDismiss is lost when the
+        // second callback registration overwrites the first.
+        setAdShowingState(true)
+        try {
+            ad.show(activity)
+        } catch (t: Throwable) {
+            Log.w(TAG, "App Open Ad show exception", t)
+            setAdShowingState(false)
+            appOpenAd = null
+            loadAppOpenAd(activity.applicationContext)
+            onDismiss()
+        }
     }
 
     // =========================================================================
@@ -413,7 +441,20 @@ object AdMobManager {
                     setAdShowingState(true)
                 }
             }
-            ad.show(activity)
+            // Pass 40: mark showing synchronously (see displayAppOpenAd) so a
+            // second rapid call hits the isShowingAd guard instead of
+            // re-showing the same cached instance.
+            setAdShowingState(true)
+            try {
+                ad.show(activity)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Interstitial Ad show exception", t)
+                setAdShowingState(false)
+                lastAnyAdClosedTimeMillis = System.currentTimeMillis()
+                interstitialAd = null
+                loadInterstitialAd(activity.applicationContext)
+                onDismiss()
+            }
         } else {
             Log.d(TAG, "Interstitial Ad not ready, preloading for next occasion")
             loadInterstitialAd(activity.applicationContext)
@@ -429,8 +470,15 @@ object AdMobManager {
         isFallback: Boolean = false,
         onLoaded: (() -> Unit)? = null
     ) {
-        if (rewardedAd != null || isRewardedLoading) {
+        if (rewardedAd != null) {
             onLoaded?.invoke()
+            return
+        }
+        if (isRewardedLoading) {
+            // Pass 40: a load is already in flight — queue the callback so it
+            // fires when the load resolves instead of right now, while the ad
+            // is still null.
+            if (onLoaded != null) rewardedLoadWaiters.add(onLoaded)
             return
         }
         isRewardedLoading = true
@@ -455,6 +503,7 @@ object AdMobManager {
                         lastRewardedStatus = "Ready (${if (useTestUnits) "Test" else "Live"})"
                         Log.d(TAG, "Rewarded Ad loaded successfully ($adUnitId)")
                         onLoaded?.invoke()
+                        drainRewardedLoadWaiters()
                     }
 
                     override fun onAdFailedToLoad(error: LoadAdError) {
@@ -467,6 +516,7 @@ object AdMobManager {
                         // here is plain no-fill. Always fire onLoaded so
                         // callers waiting on the load can proceed.
                         onLoaded?.invoke()
+                        drainRewardedLoadWaiters()
                     }
                 }
             )
@@ -474,6 +524,7 @@ object AdMobManager {
             isRewardedLoading = false
             Log.w(TAG, "Rewarded Ad load exception", t)
             onLoaded?.invoke()
+            drainRewardedLoadWaiters()
         }
     }
 
@@ -551,9 +602,22 @@ object AdMobManager {
             }
         }
 
-        ad.show(activity) { rewardItem ->
-            Log.d(TAG, "User rewarded: ${rewardItem.amount} ${rewardItem.type}")
-            onRewardEarned(rewardItem)
+        // Pass 40: mark showing synchronously (see displayAppOpenAd) so a
+        // second rapid tap hits the isShowingAd guard instead of re-showing
+        // the same cached instance.
+        setAdShowingState(true)
+        try {
+            ad.show(activity) { rewardItem ->
+                Log.d(TAG, "User rewarded: ${rewardItem.amount} ${rewardItem.type}")
+                onRewardEarned(rewardItem)
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "Rewarded Ad show exception", t)
+            setAdShowingState(false)
+            rewardedAd = null
+            loadRewardedAd(activity.applicationContext)
+            Toast.makeText(activity, "Ad playback failed. Please try again!", Toast.LENGTH_SHORT).show()
+            onDismiss()
         }
     }
 }
