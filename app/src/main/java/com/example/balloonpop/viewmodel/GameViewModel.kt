@@ -1467,6 +1467,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playOnRevive(withCoins: Boolean = false) {
+        // Pass 41 (audit): revive only from GAMEOVER. The dialog only
+        // renders in GAMEOVER, but the rewarded-ad reward callback is
+        // async — if the player retries or quits while an ad is in
+        // flight, a late onRewardEarned must not revive a fresh PLAYING
+        // stage (+15s, lives reset to 3, miss count zeroed, revive budget
+        // burned). The once-per-attempt cap alone cannot catch that: a
+        // new attempt resets the cap. The state guard can.
+        if (_uiState.value.gameState != GameState.GAMEOVER) return
         // Pass 5 (audit L12): one revive per stage attempt — previously the
         // 100-coin/+15s revive could be farmed without limit on a rich save.
         if (stageReviveUsesCount >= 1) {
