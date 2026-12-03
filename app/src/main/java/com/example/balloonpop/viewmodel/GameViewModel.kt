@@ -739,8 +739,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Settings Methods ---
+    // Pass 43: opening Settings mid-stage used to leave the game
+    // running behind the overlay — the timer kept ticking and
+    // balloons kept escaping (and costing lives/misses) while the
+    // player adjusted volume or graphics. Pause first; pauseGame()
+    // is a no-op unless PLAYING, so menus are unaffected, and the
+    // player resumes from the pause menu's 3-2-1 countdown after
+    // closing Settings — the same flow as the pause button.
     fun openSettings() {
-        sound.playClick()
+        if (_uiState.value.gameState == GameState.PLAYING) {
+            pauseGame() // plays the click, freezes timer + balloons
+        } else {
+            sound.playClick()
+        }
         _uiState.update { it.copy(isSettingsOpen = true) }
     }
 
