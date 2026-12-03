@@ -246,8 +246,14 @@ fun GamePlayScreen(
     val activity = context as? Activity
 
     // Ad policy (UNTOUCHED): interstitial ONLY after stage WIN, never before stage 5
+    // Pass 42: let the victory land first — wait 1s so the player sees the
+    // win dialog (stars/coins/streak) before the full-screen ad covers it.
+    // The effect is keyed on gameState, so a fast Next/Replay tap restarts
+    // it and cancels the pending ad instead of showing it over the next stage.
+    // (AdMobManager still applies its 3-min cooldown on top.)
     LaunchedEffect(gameState) {
         if (gameState == GameState.LEVELCLEAR && gameMode == GameMode.CAMPAIGN && currentLevel >= 5) {
+            delay(1000L)
             activity?.let { AdMobManager.showInterstitialAd(it) }
         }
     }
@@ -1026,10 +1032,15 @@ fun GamePlayScreen(
                 // Pass 39: the text is mode-aware — in TIME_RUSH a bomb
                 // costs 20 points, not a life (GameViewModel popBalloon
                 // TIME_RUSH branch); every other bomb mode costs a heart.
+                // Pass 42: the hearts HUD is never shown in TIME_RUSH
+                // (showHeartsHud is CLASSIC-or-CAMPAIGN only), so heartsBounds
+                // is null there and the coach spotlight fell back to the
+                // middle of the screen, pointing at nothing. Target the goal
+                // pill in TIME_RUSH — it is always laid out.
                 "bomb" -> Triple(
                     if (gameMode == GameMode.TIME_RUSH) "Dodge dark bombs - they cost 20 points!"
                     else "Dodge dark bombs - they cost hearts!",
-                    heartsBounds, true
+                    if (gameMode == GameMode.TIME_RUSH) goalPillBounds else heartsBounds, true
                 )
                 "colour" -> Triple("Pop only the marked colour balloons!", goalPillBounds, true)
                 "boss" -> Triple("Boss stage! Tap the Mega Boss!", bossBarBounds ?: goalPillBounds, true)
