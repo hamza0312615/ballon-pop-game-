@@ -215,21 +215,32 @@ fun ShopScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ToyIcon(glyph = ToyGlyph.PLAY, size = 16.dp, tint = Color.White)
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(5.dp))
                 Text(
                     text = "Watch ad · +250",
                     fontFamily = Baloo2FontFamily,
-                    fontSize = 14.sp,
+                    fontSize = 13.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = Color.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                Spacer(modifier = Modifier.width(3.dp))
+                CurrencyArt(type = "coin", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(5.dp))
-                CurrencyArt(type = "coin", modifier = Modifier.size(18.dp))
+                Text(
+                    text = "+10",
+                    fontFamily = Baloo2FontFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White,
+                    maxLines = 1
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+                CurrencyArt(type = "gem", modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "($shopAdCoinsUsedToday/5 today)",
+                    text = "($shopAdCoinsUsedToday/5)",
                     fontFamily = Baloo2FontFamily,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -575,7 +586,7 @@ fun ShopScreen(
                     JewelButton(
                         text = "CLOSE",
                         style = JewelButtonStyle.PLUM,
-                        minHeight = 44.dp,
+                        minHeight = 48.dp,
                         onClick = { selectedIapPack = null },
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -627,7 +638,7 @@ private fun ShopCategoryPill(
     Row(
         modifier = Modifier
             .scale(scale)
-            .height(42.dp)
+            .height(48.dp)
             .clip(DesignTokens.ShapePill)
             .background(
                 if (isSelected) {
@@ -1100,7 +1111,7 @@ private fun DiamondToyStoreCard(
 
             val isComingSoon = !pack.isAdReward && pack.id != "coin_convert_pack"
             if (pack.isAdReward) {
-                ShopCurrencyPricePill(amountText = "1 FREE", currencyType = "gem")
+                ShopCurrencyPricePill(amountText = "+${pack.diamondsAmount} FREE", currencyType = "gem")
             } else {
                 Box(
                     modifier = Modifier

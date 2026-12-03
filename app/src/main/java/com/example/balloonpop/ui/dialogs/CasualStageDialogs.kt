@@ -205,7 +205,7 @@ fun VictoryStageDialog(
                     text = "REPLAY",
                     onClick = onReplay,
                     style = JewelButtonStyle.PLUM,
-                    minHeight = 46.dp,
+                    minHeight = 48.dp,
                     leading = { ToyIcon(glyph = ToyGlyph.REFRESH, size = 16.dp, tint = ToyGold) },
                     testTag = "victory_replay_button",
                     modifier = Modifier.weight(1f)
@@ -214,7 +214,7 @@ fun VictoryStageDialog(
                     text = "MAP",
                     onClick = onMap,
                     style = JewelButtonStyle.PLUM,
-                    minHeight = 46.dp,
+                    minHeight = 48.dp,
                     leading = { ToyIcon(glyph = ToyGlyph.MAP, size = 16.dp, tint = ToyGold) },
                     testTag = "victory_map_button",
                     modifier = Modifier.weight(1f)
@@ -429,9 +429,9 @@ fun VictoryStageDialog(
                                     missionFlightTrigger++
                                 },
                                 style = JewelButtonStyle.GOLD,
-                                minHeight = 36.dp,
+                                minHeight = 48.dp,
                                 testTag = "victory_mission_claim_${mission.slotIndex}",
-                                modifier = Modifier.width(78.dp)
+                                modifier = Modifier.width(84.dp)
                             )
                         } else if (claimedNow) {
                             Text(
@@ -630,7 +630,7 @@ fun FailedStageDialog(
                 text = "MAP",
                 onClick = onMap,
                 style = JewelButtonStyle.PLUM,
-                minHeight = 46.dp,
+                minHeight = 48.dp,
                 leading = { ToyIcon(glyph = ToyGlyph.MAP, size = 16.dp, tint = ToyGold) },
                 testTag = "failed_map_button",
                 modifier = Modifier.weight(1f)
@@ -639,7 +639,7 @@ fun FailedStageDialog(
                 text = "HOME",
                 onClick = onMainMenu,
                 style = JewelButtonStyle.PLUM,
-                minHeight = 46.dp,
+                minHeight = 48.dp,
                 leading = { ToyIcon(glyph = ToyGlyph.HOME, size = 16.dp, tint = ToyGold) },
                 testTag = "failed_menu_button",
                 modifier = Modifier.weight(1f)
@@ -761,7 +761,7 @@ fun FailedStageDialog(
                         ToyIcon(glyph = ToyGlyph.SNOWFLAKE, size = 18.dp, tint = Color(0xFF38BDF8))
                     }
                     Text(
-                        text = "Popster's Help: +10s and a FREE Freeze next try",
+                        text = "Popster's Help: +10s, -15% goal & a FREE Freeze next try",
                         fontFamily = NunitoFontFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -782,7 +782,7 @@ fun FailedStageDialog(
                         JewelButtonContainer(
                             onClick = onWatchAdToRevive,
                             style = JewelButtonStyle.GOLD,
-                            minHeight = 46.dp,
+                            minHeight = 48.dp,
                             shape = DesignTokens.ShapePill,
                             testTag = "failed_watch_ad_revive_button",
                             modifier = Modifier.weight(1f)
@@ -793,7 +793,7 @@ fun FailedStageDialog(
                             ) {
                                 ToyIcon(glyph = ToyGlyph.PLAY, size = 13.dp, tint = JewelButtonStyle.GOLD.textColor)
                                 Text(
-                                    text = if (endlessMode) "Continue - FREE (Ad)" else "Play +15s - FREE (Ad)",
+                                    text = if (endlessMode) "FREE (Ad)" else "FREE +15s (Ad)",
                                     fontFamily = Baloo2FontFamily,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Black,
@@ -808,7 +808,7 @@ fun FailedStageDialog(
                     JewelButtonContainer(
                         onClick = onPlayOn,
                         style = JewelButtonStyle.PLUM,
-                        minHeight = 46.dp,
+                        minHeight = 48.dp,
                         shape = DesignTokens.ShapePill,
                         enabled = canReviveWithCoins,
                         testTag = "failed_play_on_button",
@@ -819,7 +819,7 @@ fun FailedStageDialog(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
-                                text = if (endlessMode) "Continue - 100" else "Timer +15s - 100",
+                                text = if (endlessMode) "Revive · 100" else "+15s · 100",
                                 fontFamily = Baloo2FontFamily,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Black,

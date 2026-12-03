@@ -214,7 +214,7 @@ fun EndlessModeScreen(
                 minHeight = 56.dp,
                 testTag = "endless_start_button",
                 leading = {
-                    ToyIcon(glyph = ToyGlyph.PLAY, size = 18.dp, tint = Color.White)
+                    ToyIcon(glyph = ToyGlyph.PLAY, size = 18.dp, tint = JewelButtonStyle.SUNSET.textColor)
                 },
                 onClick = { onStartMode(selectedMode) },
                 modifier = Modifier
@@ -313,10 +313,11 @@ private fun EndlessDoorCard(
                     }
                 }
 
-                // Rule Chips Row
-                Row(
+                // Rule Chips Row (wraps cleanly on 360dp phones)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     spec.ruleChips.forEach { chipText ->
                         Box(

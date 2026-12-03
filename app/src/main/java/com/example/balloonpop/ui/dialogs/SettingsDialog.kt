@@ -97,7 +97,7 @@ fun SettingsDialog(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    val previewSoundManager = remember { SoundManager(context) }
+    val previewSoundManager = remember(context) { SoundManager.getInstance(context) }
     var isNotificationEnabled by remember {
         mutableStateOf(DailyNotificationHelper.isNotificationEnabled(context))
     }
@@ -184,8 +184,15 @@ fun SettingsDialog(
                         }
                         ToySwitch(
                             checked = !(isSfxMuted || isSoundMuted),
-                            onCheckedChange = {
-                                if (onToggleSfxMute != null) onToggleSfxMute() else onToggleMute()
+                            onCheckedChange = { shouldEnable ->
+                                if (shouldEnable && isSoundMuted) {
+                                    onToggleMute()
+                                }
+                                if (onToggleSfxMute != null) {
+                                    if (shouldEnable == isSfxMuted) onToggleSfxMute()
+                                } else if (!shouldEnable || !isSoundMuted) {
+                                    onToggleMute()
+                                }
                             },
                             modifier = Modifier.testTag("sfx_mute_toggle_switch")
                         )
@@ -409,6 +416,7 @@ fun SettingsDialog(
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
+                                                .defaultMinSize(minHeight = 48.dp)
                                                 .clip(RoundedCornerShape(12.dp))
                                                 .background(if (isCurrent) ToyVioletPanel else Color(0xFF280C40))
                                                 .border(
@@ -538,7 +546,7 @@ fun SettingsDialog(
                     JewelButton(
                         text = "Reset Progress",
                         style = JewelButtonStyle.BERRY,
-                        minHeight = 46.dp,
+                        minHeight = 48.dp,
                         testTag = "open_reset_dialog_button",
                         leading = {
                             ToyIcon(glyph = ToyGlyph.WARNING, size = 16.dp, tint = Color.White)
@@ -575,7 +583,7 @@ fun SettingsDialog(
                     JewelButton(
                         text = "Cancel",
                         style = JewelButtonStyle.PLUM,
-                        minHeight = 46.dp,
+                        minHeight = 48.dp,
                         testTag = "cancel_reset_button",
                         onClick = { showResetConfirmDialog = false },
                         modifier = Modifier.fillMaxWidth()

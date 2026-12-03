@@ -91,13 +91,17 @@ fun PreGameStageDialog(
     timeLimit: Int = 15,
     maxMissesAllowed: Int = 4,
     userCoins: Int,
+    boosterCounts: Map<String, Int> = emptyMap(),
     winStreak: Int = 0,
     zoneStars: Int = 0,
     onStartLevel: (selectedBoosters: Set<String>) -> Unit,
     onClose: () -> Unit,
     onOpenMap: (() -> Unit)? = null
 ) {
-    var selectedBoosters by remember { mutableStateOf(setOf<String>()) }
+    var selectedBoosters by remember(level) { mutableStateOf(setOf<String>()) }
+    val timeCount = (boosterCounts["booster_time"] ?: 0).coerceAtLeast(0)
+    val freezeCount = (boosterCounts["booster_freeze"] ?: 0).coerceAtLeast(0)
+    val rainbowCount = (boosterCounts["booster_color_bomb"] ?: 0).coerceAtLeast(0)
 
     val currentZone = remember(level) {
         GameConstants.WORLD_ZONES.find { level in it.startLevel..it.endLevel }
@@ -137,7 +141,12 @@ fun PreGameStageDialog(
         heroSlot = {
             JewelButton(
                 text = "START",
-                onClick = { onStartLevel(selectedBoosters) },
+                onClick = {
+                    val validSelected = selectedBoosters.filter { id ->
+                        (boosterCounts[id] ?: 0) > 0
+                    }.toSet()
+                    onStartLevel(validSelected)
+                },
                 style = JewelButtonStyle.SUNSET,
                 minHeight = 56.dp,
                 testTag = "pregame_play_button",
@@ -152,7 +161,7 @@ fun PreGameStageDialog(
                     text = "MAP",
                     onClick = onOpenMap,
                     style = JewelButtonStyle.PLUM,
-                    minHeight = 46.dp,
+                    minHeight = 48.dp,
                     testTag = "pregame_map_button",
                     modifier = Modifier.fillMaxWidth(),
                     leading = {
@@ -353,44 +362,53 @@ fun PreGameStageDialog(
             verticalAlignment = Alignment.CenterVertically
         ) {
             PreGameBoosterOrb(
-                id = "booster_time",
+                tagId = "booster_time",
                 label = "+15s Time",
                 artType = "clock",
                 accent = ToyOrangeTop,
-                selected = selectedBoosters.contains("booster_time"),
+                ownedCount = timeCount,
+                selected = timeCount > 0 && selectedBoosters.contains("booster_time"),
                 onToggle = {
-                    selectedBoosters = if (selectedBoosters.contains("booster_time")) {
-                        selectedBoosters - "booster_time"
-                    } else {
-                        selectedBoosters + "booster_time"
+                    if (timeCount > 0) {
+                        selectedBoosters = if (selectedBoosters.contains("booster_time")) {
+                            selectedBoosters - "booster_time"
+                        } else {
+                            selectedBoosters + "booster_time"
+                        }
                     }
                 }
             )
             PreGameBoosterOrb(
-                id = "booster_freeze",
+                tagId = "booster_freeze",
                 label = "Freeze",
                 artType = "booster_freeze",
                 accent = Color(0xFF38BDF8),
-                selected = selectedBoosters.contains("booster_freeze"),
+                ownedCount = freezeCount,
+                selected = freezeCount > 0 && selectedBoosters.contains("booster_freeze"),
                 onToggle = {
-                    selectedBoosters = if (selectedBoosters.contains("booster_freeze")) {
-                        selectedBoosters - "booster_freeze"
-                    } else {
-                        selectedBoosters + "booster_freeze"
+                    if (freezeCount > 0) {
+                        selectedBoosters = if (selectedBoosters.contains("booster_freeze")) {
+                            selectedBoosters - "booster_freeze"
+                        } else {
+                            selectedBoosters + "booster_freeze"
+                        }
                     }
                 }
             )
             PreGameBoosterOrb(
-                id = "booster_rainbow",
+                tagId = "booster_rainbow",
                 label = "Rainbow",
                 artType = "booster_color_bomb",
                 accent = HeroLimeTop,
-                selected = selectedBoosters.contains("booster_rainbow"),
+                ownedCount = rainbowCount,
+                selected = rainbowCount > 0 && selectedBoosters.contains("booster_color_bomb"),
                 onToggle = {
-                    selectedBoosters = if (selectedBoosters.contains("booster_rainbow")) {
-                        selectedBoosters - "booster_rainbow"
-                    } else {
-                        selectedBoosters + "booster_rainbow"
+                    if (rainbowCount > 0) {
+                        selectedBoosters = if (selectedBoosters.contains("booster_color_bomb")) {
+                            selectedBoosters - "booster_color_bomb"
+                        } else {
+                            selectedBoosters + "booster_color_bomb"
+                        }
                     }
                 }
             )
@@ -498,55 +516,78 @@ private fun PreGameStatPill(
 
 @Composable
 private fun PreGameBoosterOrb(
-    id: String,
+    tagId: String,
     label: String,
     artType: String,
     accent: Color,
+    ownedCount: Int,
     selected: Boolean,
     onToggle: () -> Unit
 ) {
+    val isEnabled = ownedCount > 0
+    val contentAlpha = if (isEnabled) 1f else 0.45f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
             .clickable(
+                enabled = isEnabled,
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 onClick = onToggle
             )
-            .testTag("pregame_$id")
+            .testTag("pregame_$tagId")
     ) {
         Box(
-            modifier = Modifier
-                .size(56.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.verticalGradient(
-                        if (selected) listOf(HeroLimeTop, HeroLimeBottom)
-                        else listOf(ToyVioletPanelLight, ToyVioletPanelDark)
-                    )
-                )
-                .border(
-                    width = if (selected) 2.5.dp else 1.5.dp,
-                    color = if (selected) Color.White else accent.copy(alpha = 0.75f),
-                    shape = CircleShape
-                ),
+            modifier = Modifier.size(60.dp),
             contentAlignment = Alignment.Center
         ) {
-            if (artType == "clock") {
-                ToyIcon(glyph = ToyGlyph.CLOCK, size = 26.dp, tint = Color.White)
-            } else {
-                ShopItemArt(
-                    type = artType,
-                    title = label,
-                    primaryColor = accent,
-                    modifier = Modifier.size(32.dp)
-                )
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.verticalGradient(
+                            when {
+                                !isEnabled -> listOf(
+                                    ToyVioletPanelDark.copy(alpha = 0.75f),
+                                    Color(0xFF210B33).copy(alpha = 0.85f)
+                                )
+                                selected -> listOf(HeroLimeTop, HeroLimeBottom)
+                                else -> listOf(ToyVioletPanelLight, ToyVioletPanelDark)
+                            }
+                        )
+                    )
+                    .border(
+                        width = if (selected) 2.5.dp else 1.5.dp,
+                        color = when {
+                            !isEnabled -> Color.White.copy(alpha = 0.22f)
+                            selected -> Color.White
+                            else -> accent.copy(alpha = 0.75f)
+                        },
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                if (artType == "clock") {
+                    ToyIcon(
+                        glyph = ToyGlyph.CLOCK,
+                        size = 26.dp,
+                        tint = Color.White.copy(alpha = contentAlpha)
+                    )
+                } else {
+                    ShopItemArt(
+                        type = artType,
+                        title = label,
+                        primaryColor = accent.copy(alpha = contentAlpha),
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
             }
             if (selected) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .size(18.dp)
+                        .size(20.dp)
                         .clip(CircleShape)
                         .background(HeroLimeTop)
                         .border(1.5.dp, Color.White, CircleShape),
@@ -555,6 +596,30 @@ private fun PreGameBoosterOrb(
                     ToyIcon(glyph = ToyGlyph.CHECK_CIRCLE, size = 14.dp, tint = Color(0xFF153B00))
                 }
             }
+            // Owned inventory count pill (always honest: shows "0" when none owned)
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .clip(DesignTokens.ShapePill)
+                    .background(
+                        if (isEnabled) ToyVioletPanelDark else Color(0xFF281938)
+                    )
+                    .border(
+                        width = 1.2.dp,
+                        color = if (selected) HeroLimeTop else if (isEnabled) ToyGold else Color.White.copy(alpha = 0.35f),
+                        shape = DesignTokens.ShapePill
+                    )
+                    .padding(horizontal = 6.dp, vertical = 1.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = if (isEnabled) "x$ownedCount" else "0",
+                    fontFamily = Baloo2FontFamily,
+                    fontWeight = FontWeight.Black,
+                    fontSize = 10.sp,
+                    color = if (isEnabled) Color.White else CreamText.copy(alpha = 0.65f)
+                )
+            }
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
@@ -562,7 +627,11 @@ private fun PreGameBoosterOrb(
             fontFamily = Baloo2FontFamily,
             fontWeight = FontWeight.Bold,
             fontSize = 11.sp,
-            color = if (selected) HeroLimeTop else CreamText,
+            color = when {
+                !isEnabled -> CreamText.copy(alpha = 0.50f)
+                selected -> HeroLimeTop
+                else -> CreamText
+            },
             maxLines = 1
         )
     }

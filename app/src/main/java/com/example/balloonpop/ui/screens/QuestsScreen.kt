@@ -56,6 +56,7 @@ fun QuestsScreen(
     claimedQuests: Set<String>,
     onClaimQuest: (QuestItem) -> Unit,
     onClose: () -> Unit,
+    threeStarStagesCount: Int = 0,
     totalStars: Int = completedLevelsCount * 3,
     lifetimeSpecialPops: Int = 0,
     onQuestProgress: ((QuestItem) -> Int)? = null,
@@ -83,6 +84,7 @@ fun QuestsScreen(
         lifetimePops,
         lifetimeMaxCombo,
         completedLevelsCount,
+        threeStarStagesCount,
         totalStars,
         lifetimeSpecialPops,
         wheelSpins,
@@ -95,7 +97,8 @@ fun QuestsScreen(
                 "quest_pop_50", "quest_pop_200" -> lifetimePops
                 "quest_combo_5", "quest_combo_10" -> lifetimeMaxCombo
                 "quest_spin_wheel" -> wheelSpins
-                "quest_stage_5", "quest_stage_10", "quest_stage_clear_3star" -> completedLevelsCount
+                "quest_stage_5", "quest_stage_10" -> completedLevelsCount
+                "quest_stage_clear_3star" -> threeStarStagesCount
                 "quest_stars_15" -> totalStars
                 "quest_special_pop_10" -> lifetimeSpecialPops
                 else -> lifetimePops

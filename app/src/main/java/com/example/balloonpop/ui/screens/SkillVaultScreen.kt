@@ -352,12 +352,16 @@ private fun ToySkillCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                val durationSec = 6f + (currentLevel - 1) * 1.5f
+                val durationStr = if (durationSec % 1f == 0f) "${durationSec.toInt()}s" else "${durationSec}s"
                 val effectLabel = when (skill.id) {
-                    "skill_freeze" -> "75% Slow"
-                    "skill_magnet" -> "Magnet Pull"
-                    "skill_shockwave" -> "Screen Clear"
-                    else -> "Drain ${skill.energyCostPerSec.toInt()}/s"
+                    "skill_slice" -> "${5 + (currentLevel - 1)}s Slide"
+                    "skill_freeze" -> "$durationStr Slow"
+                    "skill_magnet" -> "$durationStr Pull"
+                    "skill_shockwave" -> "${currentLevel + 1}x Blast"
+                    else -> "${5 + (currentLevel - 1)}s Active"
                 }
+                val scaledCooldown = (skill.cooldownSeconds * (1f - (currentLevel - 1) * 0.15f).coerceAtLeast(0.55f)).toInt()
                 SkillStatLabel(
                     text = "Level $currentLevel/${skill.maxLevel}",
                     color = ToyLimeLight
@@ -367,7 +371,7 @@ private fun ToySkillCard(
                     color = ToyGoldHighlight
                 )
                 SkillStatLabel(
-                    text = "CD ${skill.cooldownSeconds.toInt()}s",
+                    text = "CD ${scaledCooldown}s",
                     color = ToyCyanTop
                 )
             }

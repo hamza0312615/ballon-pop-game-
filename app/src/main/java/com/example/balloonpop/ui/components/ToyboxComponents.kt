@@ -320,7 +320,7 @@ fun ToyIconButton(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(visualSize * 0.48f)
+                        .height(effectiveVisualSize * 0.48f)
                         .align(Alignment.TopCenter)
                         .background(
                             Brush.verticalGradient(
@@ -741,7 +741,7 @@ fun CoachMarkOverlay(
                             text = actionLabel,
                             onClick = onAction,
                             style = JewelButtonStyle.SUNSET,
-                            minHeight = 44.dp,
+                            minHeight = 48.dp,
                             testTag = "coach_action_button",
                             modifier = Modifier.weight(1f)
                         )
@@ -750,7 +750,7 @@ fun CoachMarkOverlay(
                         text = skipLabel,
                         onClick = onSkip,
                         style = JewelButtonStyle.PLUM,
-                        minHeight = 44.dp,
+                        minHeight = 48.dp,
                         testTag = "coach_skip_button",
                         modifier = if (actionLabel != null) Modifier.width(104.dp) else Modifier.fillMaxWidth()
                     )

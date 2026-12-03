@@ -168,34 +168,35 @@ fun SunburstBackground(
         label = "sunburst_angle"
     )
 
+    val rayPath = remember { Path() }
+    val rayColors = remember(centerColor, beamColor) { listOf(centerColor, beamColor, Color.Transparent) }
+
     Canvas(modifier = modifier.fillMaxSize()) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val maxDim = kotlin.math.hypot(size.width, size.height)
         val numRays = 14
         val rayAngle = (360f / numRays)
+        val beamBrush = Brush.radialGradient(
+            colors = rayColors,
+            center = center,
+            radius = (maxDim * 0.8f).coerceAtLeast(1f)
+        )
 
         rotate(rotation, pivot = center) {
-            for (i in 0 until numRays) {
-                if (i % 2 == 0) {
-                    val angle1 = (i * rayAngle) * (PI.toFloat() / 180f)
-                    val angle2 = ((i + 1) * rayAngle) * (PI.toFloat() / 180f)
+            for (i in 0 until numRays step 2) {
+                val angle1 = (i * rayAngle) * (PI.toFloat() / 180f)
+                val angle2 = ((i + 1) * rayAngle) * (PI.toFloat() / 180f)
 
-                    val path = Path().apply {
-                        moveTo(center.x, center.y)
-                        lineTo(center.x + cos(angle1) * maxDim, center.y + sin(angle1) * maxDim)
-                        lineTo(center.x + cos(angle2) * maxDim, center.y + sin(angle2) * maxDim)
-                        close()
-                    }
-                    drawPath(
-                        path = path,
-                        brush = Brush.radialGradient(
-                            colors = listOf(centerColor, beamColor, Color.Transparent),
-                            center = center,
-                            radius = maxDim * 0.8f
-                        ),
-                        style = Fill
-                    )
-                }
+                rayPath.reset()
+                rayPath.moveTo(center.x, center.y)
+                rayPath.lineTo(center.x + cos(angle1) * maxDim, center.y + sin(angle1) * maxDim)
+                rayPath.lineTo(center.x + cos(angle2) * maxDim, center.y + sin(angle2) * maxDim)
+                rayPath.close()
+                drawPath(
+                    path = rayPath,
+                    brush = beamBrush,
+                    style = Fill
+                )
             }
         }
     }

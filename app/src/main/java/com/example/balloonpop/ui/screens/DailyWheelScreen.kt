@@ -73,10 +73,12 @@ fun DailyWheelScreen(
     onClaimDailyGift: () -> Unit = {},
     instantSpinsUsedToday: Int = 0,
     instantSpinDailyCap: Int = 5,
+    coins: Int = 0,
+    gems: Int = 0,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
-    var timerDisplay by remember { mutableStateOf("") }
+    var liveRemainingMillis by remember(remainingMillis) { mutableLongStateOf(remainingMillis.coerceAtLeast(0L)) }
     var rewardDismissed by remember { mutableStateOf(false) }
 
     LaunchedEffect(wonSegment) {
@@ -84,18 +86,25 @@ fun DailyWheelScreen(
     }
 
     LaunchedEffect(remainingMillis) {
-        var rem = remainingMillis
-        while (rem > 0) {
-            val hours = rem / (1000 * 60 * 60)
-            val mins = (rem % (1000 * 60 * 60)) / (1000 * 60)
-            timerDisplay = "${hours}h ${mins}m"
+        liveRemainingMillis = remainingMillis.coerceAtLeast(0L)
+        while (liveRemainingMillis > 0L) {
             delay(1000L)
-            rem = (rem - 1000L).coerceAtLeast(0L)
+            liveRemainingMillis = (liveRemainingMillis - 1000L).coerceAtLeast(0L)
         }
-        timerDisplay = "READY"
     }
 
-    val isFreeReady = remainingMillis <= 0L
+    val isFreeReady = liveRemainingMillis <= 0L
+    val timerDisplay = remember(liveRemainingMillis) {
+        if (liveRemainingMillis <= 0L) {
+            "READY"
+        } else {
+            val totalSeconds = (liveRemainingMillis + 999L) / 1000L
+            val hours = totalSeconds / 3600L
+            val mins = (totalSeconds % 3600L) / 60L
+            val secs = totalSeconds % 60L
+            if (hours > 0L) "${hours}h ${mins}m" else if (mins > 0L) "${mins}m ${secs}s" else "${secs}s"
+        }
+    }
 
     Box(
         modifier = modifier
@@ -137,8 +146,13 @@ fun DailyWheelScreen(
                         color = CreamText,
                         letterSpacing = 0.8.sp
                     )
+                    val headerDayLabel = when {
+                        canClaimDailyGift -> "Day $dailyTrackDay of 7"
+                        dailyTrackDay == 1 -> "7-Day Track Complete!"
+                        else -> "Day ${(dailyTrackDay - 1).coerceAtLeast(1)} of 7 • Claimed"
+                    }
                     Text(
-                        text = "Day $dailyTrackDay of 7",
+                        text = headerDayLabel,
                         fontFamily = Baloo2FontFamily,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.ExtraBold,
@@ -300,10 +314,17 @@ fun DailyWheelScreen(
                         )
 
                         if (!isFreeReady) {
+                            val instantCapReached = instantSpinsUsedToday >= instantSpinDailyCap
+                            val instantSpinLabel = when {
+                                instantCapReached -> "DAILY LIMIT ($instantSpinsUsedToday/$instantSpinDailyCap)"
+                                coins >= 50 -> "INSTANT SPIN (50 Coins)"
+                                gems >= 3 -> "INSTANT SPIN (3 Gems)"
+                                else -> "INSTANT SPIN (50 Coins / 3 Gems)"
+                            }
                             JewelButton(
-                                text = "INSTANT SPIN (50 Coins)",
+                                text = instantSpinLabel,
                                 onClick = onSpinInstant,
-                                enabled = !isSpinning,
+                                enabled = !isSpinning && !instantCapReached,
                                 style = JewelButtonStyle.PLUM,
                                 minHeight = 48.dp,
                                 testTag = "instant_spin_btn",
@@ -389,7 +410,7 @@ private fun DailyTabButton(
 ) {
     Row(
         modifier = modifier
-            .defaultMinSize(minHeight = 44.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .clip(DesignTokens.ShapePill)
             .background(
                 if (selected) Brush.verticalGradient(listOf(HeroLimeTop, HeroLimeBottom))
@@ -431,11 +452,40 @@ private fun FortuneWheelDisc(
     rotation: Float,
     modifier: Modifier = Modifier
 ) {
-    val segments = GameConstants.WHEEL_SEGMENTS.map { seg ->
-        if (seg.coins > 0) {
-            WheelSegmentItem("%,d\ncoins".format(seg.coins), seg.color, isCoin = true)
-        } else {
-            WheelSegmentItem("${seg.gems}\ngems", seg.color, isCoin = false)
+    val segments = remember {
+        GameConstants.WHEEL_SEGMENTS.map { seg ->
+            val lines = if (seg.coins > 0) {
+                listOf("%,d".format(seg.coins), "coins")
+            } else {
+                listOf("${seg.gems}", "gems")
+            }
+            val luma = 0.2126f * seg.color.red + 0.7152f * seg.color.green + 0.0722f * seg.color.blue
+            WheelSegmentItem(
+                lines = lines,
+                color = seg.color,
+                isLightSlice = luma > 0.55f
+            )
+        }
+    }
+
+    val darkSlicePaint = remember {
+        Paint().apply {
+            color = android.graphics.Color.WHITE
+            textSize = 30f
+            isFakeBoldText = true
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(4f, 0f, 2f, android.graphics.Color.DKGRAY)
+        }
+    }
+    val lightSlicePaint = remember {
+        Paint().apply {
+            color = 0xFF2A1B4E.toInt()
+            textSize = 30f
+            isFakeBoldText = true
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            setShadowLayer(4f, 0f, 2f, 0x55FFFFFF)
         }
     }
 
@@ -472,29 +522,13 @@ private fun FortuneWheelDisc(
             val tx = (cx + textDist * cos(midAngleRad)).toFloat()
             val ty = (cy + textDist * sin(midAngleRad)).toFloat()
 
+            val paint = if (seg.isLightSlice) lightSlicePaint else darkSlicePaint
             drawContext.canvas.nativeCanvas.apply {
                 save()
                 translate(tx, ty)
                 val textRotation = if (midAngleDeg in 90f..270f) midAngleDeg - 90f else midAngleDeg + 90f
                 rotate(textRotation)
-                val isLightSlice = androidx.compose.ui.graphics.Color(seg.color.value).let {
-                    val luma = 0.2126f * it.red + 0.7152f * it.green + 0.0722f * it.blue
-                    luma > 0.55f
-                }
-                val paint = Paint().apply {
-                    color = if (isLightSlice) 0xFF2A1B4E.toInt() else android.graphics.Color.WHITE
-                    textSize = 30f
-                    isFakeBoldText = true
-                    textAlign = Paint.Align.CENTER
-                    setShadowLayer(
-                        4f,
-                        0f,
-                        2f,
-                        if (isLightSlice) 0x55FFFFFF else android.graphics.Color.DKGRAY
-                    )
-                }
-                val lines = seg.label.split("\n")
-                lines.forEachIndexed { lIdx, line ->
+                seg.lines.forEachIndexed { lIdx, line ->
                     drawText(line, 0f, (lIdx * 30f) - 9f, paint)
                 }
                 restore()
@@ -504,7 +538,7 @@ private fun FortuneWheelDisc(
 }
 
 private data class WheelSegmentItem(
-    val label: String,
+    val lines: List<String>,
     val color: Color,
-    val isCoin: Boolean
+    val isLightSlice: Boolean
 )

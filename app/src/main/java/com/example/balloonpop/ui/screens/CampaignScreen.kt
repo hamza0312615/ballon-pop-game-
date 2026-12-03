@@ -122,6 +122,7 @@ fun CampaignScreen(
     gems: Int = 10,
     lives: Int = 3,
     winStreak: Int = 0,
+    boosterCounts: Map<String, Int> = emptyMap(),
     onSelectLevel: (Int, Set<String>) -> Unit,
     onClaimMilestoneChest: (Int) -> Unit = {},
     onClaimStarMilestone: (StarMilestoneReward) -> Unit = {},
@@ -442,10 +443,15 @@ fun CampaignScreen(
                 )
 
                 // Atmospheric Zone-Specific Floating Particle Overlay
+                val mapParticleScrollOffset by remember(ladderListState) {
+                    derivedStateOf {
+                        (ladderListState.firstVisibleItemIndex * MAP_ROW_HEIGHT_DP +
+                            ladderListState.firstVisibleItemScrollOffset).toFloat()
+                    }
+                }
                 ZoneMapParticleOverlay(
                     theme = zoneTheme,
-                    scrollOffset = (ladderListState.firstVisibleItemIndex * MAP_ROW_HEIGHT_DP +
-                        ladderListState.firstVisibleItemScrollOffset).toFloat(),
+                    scrollOffset = mapParticleScrollOffset,
                     modifier = Modifier.fillMaxSize()
                 )
 
@@ -500,6 +506,7 @@ fun CampaignScreen(
                 timeLimit = timeLimit,
                 maxMissesAllowed = maxMissesAllowed,
                 userCoins = coins,
+                boosterCounts = boosterCounts,
                 winStreak = winStreak,
                 zoneStars = stageZoneStars,
                 onStartLevel = { boosters ->
@@ -1089,14 +1096,14 @@ private fun VerticalLevelLadder(
     }
 
     val zonePet = remember(selectedZoneIndex) { MiniPetRegistry.getPetForZone(selectedZoneIndex) }
-    val backdropScrollOffset = (listState.firstVisibleItemIndex * MAP_ROW_HEIGHT_DP +
-        listState.firstVisibleItemScrollOffset).toFloat()
 
     val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     Box(modifier = modifier.fillMaxSize()) {
-        // 1. Zone scenic background art
+        // 1. Zone scenic background art (read listState inside draw scope to avoid recomposing the ladder per scroll pixel)
         Canvas(modifier = Modifier.fillMaxSize()) {
+            val backdropScrollOffset = (listState.firstVisibleItemIndex * MAP_ROW_HEIGHT_DP +
+                listState.firstVisibleItemScrollOffset).toFloat()
             with(ZoneEnvironmentRenderer) {
                 drawScenicBackground(
                     theme = theme,

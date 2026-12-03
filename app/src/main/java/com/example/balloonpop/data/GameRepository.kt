@@ -346,8 +346,13 @@ class GameRepository(context: Context) {
     fun hasCompletedTutorial(): Boolean = prefs.getBoolean("has_completed_tutorial", false)
     fun setCompletedTutorial(completed: Boolean) = prefs.edit().putBoolean("has_completed_tutorial", completed).apply()
 
-    // In-game Boosters (Candy Crush style)
-    fun getBoosterCount(boosterId: String): Int = prefs.getInt("bp_booster_$boosterId", 3)
+    // In-game Boosters (Candy Crush style).
+    // Pre-game Time (+15s) booster defaults to 0 so existing saves' booster-sum
+    // signature stays 100% unchanged while never granting a free booster.
+    fun getBoosterCount(boosterId: String): Int {
+        val defaultCount = if (boosterId == "booster_time") 0 else 3
+        return prefs.getInt("bp_booster_$boosterId", defaultCount).coerceAtLeast(0)
+    }
 
     /**
      * Pass 5 (L1): the integrity signature COVERS the booster total, so every
@@ -560,7 +565,8 @@ class GameRepository(context: Context) {
             "booster_color_bomb" to getBoosterCount("booster_color_bomb"),
             "booster_hammer" to getBoosterCount("booster_hammer"),
             "booster_freeze" to getBoosterCount("booster_freeze"),
-            "booster_vortex" to getBoosterCount("booster_vortex")
+            "booster_vortex" to getBoosterCount("booster_vortex"),
+            "booster_time" to getBoosterCount("booster_time")
         )
     }
 

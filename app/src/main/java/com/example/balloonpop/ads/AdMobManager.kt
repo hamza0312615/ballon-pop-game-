@@ -305,7 +305,7 @@ object AdMobManager {
     }
 
     private fun displayAppOpenAd(activity: Activity, ad: AppOpenAd, onDismiss: () -> Unit) {
-        if (activity.isFinishing || activity.isDestroyed) {
+        if (isShowingAd || activity.isFinishing || activity.isDestroyed) {
             onDismiss()
             return
         }
@@ -574,7 +574,7 @@ object AdMobManager {
         onRewardEarned: (RewardItem?) -> Unit,
         onDismiss: () -> Unit
     ) {
-        if (activity.isFinishing || activity.isDestroyed) {
+        if (isShowingAd || activity.isFinishing || activity.isDestroyed) {
             onDismiss()
             return
         }

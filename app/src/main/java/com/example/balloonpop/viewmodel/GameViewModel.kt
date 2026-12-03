@@ -266,6 +266,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var stageReviveUsesCount = 0
     private var stageBombTapCount = 0
     private var stageConsolationPaid = false
+    private var bossSpawnedThisStage = false
+    private var pendingPreGameBoosters: Set<String> = emptySet()
+    private var pendingPreGameRainbow = false
     private var customChallengeTimeLimit: Int = 60
     private var uiSyncAccumulator = 0f
     private var sessionBaselineHighScore = 0
@@ -301,6 +304,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val currentShake: Float
         get() = if (_uiState.value.isScreenShakeEnabled) currentScreenShake else 0f
     private var timerJob: Job? = null
+    private var wheelSpinJob: Job? = null
     private var lastPopTime = 0L
 
     // Pass 25: pure-bonus balloons are gifts, not obligations — letting one
@@ -378,7 +382,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 bestWinStreak = repository.getBestWinStreak(),
                 ftueStep = repository.getFtueStep(),
                 hasCompletedTutorial = repository.hasCompletedTutorial(),
-                shopAdCoinsUsedToday = repository.getShopAdCoinsUsedToday(todayDateString()),
+                shopAdCoinsUsedToday = maxOf(
+                    rewardedCoinsUsedToday(),
+                    repository.getShopAdCoinsUsedToday(todayDateString())
+                ),
                 isSoundMuted = muted,
                 soundVolume = vol,
                 isMusicMuted = musicMuted,
@@ -827,13 +834,36 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun resetAllData() {
         timerJob?.cancel()
         rushBannerJob?.cancel()
+        wheelSpinJob?.cancel()
+        wheelSpinJob = null
+        synchronized(balloons) { balloons.clear() }
+        synchronized(pendingSpawns) { pendingSpawns.clear() }
+        synchronized(particles) { particles.clear() }
+        synchronized(floatingTexts) { floatingTexts.clear() }
+        synchronized(swipeTrail) { swipeTrail.clear() }
+        synchronized(hammerStrikes) { hammerStrikes.clear() }
+        synchronized(shockwaves) { shockwaves.clear() }
+        synchronized(lightningBolts) { lightningBolts.clear() }
         internalSkillEnergy = 0f
         internalSkillCooldown = 0f
+        stageReviveUsesCount = 0
+        bossSpawnedThisStage = false
+        pendingPreGameBoosters = emptySet()
+        pendingPreGameRainbow = false
         repository.resetAllData()
         loadSavedData()
         sound.playStageClear()
         _uiState.update {
             it.copy(
+                currentScreen = CurrentScreen.HOME,
+                gameState = GameState.MENU,
+                isTransitioningLevel = false,
+                transitionTargetLevel = null,
+                isWheelSpinning = false,
+                wheelWonSegment = null,
+                activeCoachId = null,
+                stageReviveUsed = false,
+                boosterBuyOpen = false,
                 coins = 150,
                 gems = 10,
                 equippedHammerId = "hammer_wood",
@@ -845,6 +875,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 unlockedBalloonSkins = setOf("balloon_classic"),
                 equippedBalloonSkinId = "balloon_classic",
                 completedLevels = emptyMap(),
+                boosterCounts = repository.getAllBoosterCounts(),
                 lifetimePops = 0,
                 // Pass 29: reset the special-pops counter with the other stats.
                 lifetimeSpecialPops = 0,
@@ -865,6 +896,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (leavingGameplay) {
             timerJob?.cancel()
             rushBannerJob?.cancel()
+            pendingPreGameBoosters = emptySet()
+            pendingPreGameRainbow = false
             repository.flushLifetimePops()
             if ((state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) &&
                 state.gameMode != GameMode.CAMPAIGN
@@ -885,6 +918,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 currentScreen = screen,
                 activeCoachId = null,
                 gameState = if (shouldResetCampaignSession) GameState.MENU else it.gameState,
+                isTransitioningLevel = if (leavingGameplay) false else it.isTransitioningLevel,
+                transitionTargetLevel = if (leavingGameplay) null else it.transitionTargetLevel,
                 boosterBuyOpen = if (leavingGameplay) false else it.boosterBuyOpen
             )
         }
@@ -1085,14 +1120,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             showRewardedCoinsCapBanner()
             return
         }
-        val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
-        repository.setRewardedCoinsUsage(rewardedCoinsUsedToday() + 1, todayStr)
+        val todayStr = todayDateString()
+        val newUsedCount = rewardedCoinsUsedToday() + 1
+        repository.setRewardedCoinsUsage(newUsedCount, todayStr)
+        repository.incrementShopAdCoinsUsedToday(todayStr)
         val state = _uiState.value
         val newCoins = state.coins + coins
         val newGems = state.gems + gems
         repository.setCoins(newCoins)
         repository.setGems(newGems)
-        val usedToday = if (gems == 0) repository.incrementShopAdCoinsUsedToday(todayDateString()) else state.shopAdCoinsUsedToday
         sound.playStageClear()
         triggerVibration(50L)
         val msg = if (gems > 0) "Ad Reward Claimed: +$coins Coins & +$gems Gems!" else "Ad Reward Claimed: +$coins Coins!"
@@ -1100,7 +1136,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 coins = newCoins,
                 gems = newGems,
-                shopAdCoinsUsedToday = usedToday,
+                shopAdCoinsUsedToday = newUsedCount,
                 bannerMessage = msg
             )
         }
@@ -1315,7 +1351,48 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startCampaignStage(levelNum: Int) {
+    private fun applySelectedPreGameBoosters(selectedBoosters: Set<String>) {
+        if (selectedBoosters.isEmpty()) return
+        var bonusTimeSeconds = 0
+        var applyFreeze = false
+        var applyRainbow = false
+
+        if (selectedBoosters.contains("booster_time") && repository.consumeBooster("booster_time")) {
+            bonusTimeSeconds += 15
+        }
+        if (selectedBoosters.contains("booster_freeze") && repository.consumeBooster("booster_freeze")) {
+            applyFreeze = true
+        }
+        if (selectedBoosters.contains("booster_color_bomb") && repository.consumeBooster("booster_color_bomb")) {
+            applyRainbow = true
+        }
+
+        if (bonusTimeSeconds == 0 && !applyFreeze && !applyRainbow) return
+
+        val cx = canvasWidth / 2f
+        val cy = canvasHeight * 0.42f
+        if (applyFreeze) {
+            freezeTimeRemaining = 6.0f
+            sound.playFreeze()
+            createShockwave(cx, cy, Color(0xFF4A90C4), maxRadius = 280f)
+            addFloatingText(cx, cy, "❄️ FREEZE ACTIVE!", Color(0xFF38BDF8))
+        }
+        if (bonusTimeSeconds > 0) {
+            addFloatingText(cx, cy - 48f, "+${bonusTimeSeconds}s TIME BOOST!", Color(0xFFFFB703))
+        }
+        if (applyRainbow) {
+            pendingPreGameRainbow = true
+        }
+        _uiState.update { current ->
+            current.copy(
+                timeLeft = current.timeLeft + bonusTimeSeconds,
+                isFreezeActive = current.isFreezeActive || applyFreeze,
+                boosterCounts = repository.getAllBoosterCounts()
+            )
+        }
+    }
+
+    fun startCampaignStage(levelNum: Int, preGameBoosters: Set<String> = emptySet()) {
         val lvl = GameConstants.CAMPAIGN_LEVELS.getOrNull(levelNum - 1)
             ?: GameConstants.CAMPAIGN_LEVELS.first()
         val zoneNum = ((lvl.level - 1) / 10) + 1
@@ -1349,6 +1426,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         applyCampaignStartBonuses(lvl.level)
         initGameSession()
+        applySelectedPreGameBoosters(preGameBoosters)
 
         // Step 9 one-time contextual coach marks on debut stages
         when {
@@ -1381,6 +1459,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 timeLeft = clampedTime,
                 maxMissesAllowed = clampedMisses,
                 missedCount = 0,
+                currentObjectiveType = StageObjectiveType.STANDARD,
+                currentFocusColors = emptyList(),
+                steadyHandsBonusEarned = 0,
+                steadyHandsMissedCount = 0,
+                stageAdvancedMissions = emptyList(),
+                activeCoachId = null,
                 currentScreen = CurrentScreen.GAMEPLAY
             )
         }
@@ -1400,8 +1484,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update {
             it.copy(
                 gameMode = mode,
+                currentLevel = 1,
                 timeLeft = if (mode == GameMode.TIME_RUSH) 60 else 0,
                 missedCount = 0,
+                currentObjectiveType = StageObjectiveType.STANDARD,
+                currentFocusColors = emptyList(),
+                steadyHandsBonusEarned = 0,
+                steadyHandsMissedCount = 0,
+                stageAdvancedMissions = emptyList(),
+                activeCoachId = null,
                 currentScreen = CurrentScreen.GAMEPLAY
             )
         }
@@ -1441,11 +1532,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun restartGame() {
         sound.playClick()
+        musicPlayer.resume()
         val state = _uiState.value
         val levelNum = state.currentLevel
         val lvl = GameConstants.CAMPAIGN_LEVELS.getOrNull(levelNum - 1)
         if (state.gameMode == GameMode.CAMPAIGN && lvl != null && levelNum > 0) {
             val recipe = StageRecipes.getRecipe(lvl.level)
+            refreshDailyMissions()
+            preStageMissionProgress = _uiState.value.dailyMissions.associate { it.def.id to it.progress }
             _uiState.update {
                 it.copy(
                     timeLeft = recipe.timeLimit,
@@ -1455,7 +1549,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     currentObjectiveType = recipe.objectiveType,
                     currentFocusColors = recipe.focusColors,
                     steadyHandsBonusEarned = 0,
-                    steadyHandsMissedCount = 0
+                    steadyHandsMissedCount = 0,
+                    stageAdvancedMissions = emptyList(),
+                    activeCoachId = null
                 )
             }
             // Pass 8: a Retry is also a "next try" — streak +5s and a
@@ -1470,7 +1566,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     timeLeft = resetTime,
-                    missedCount = 0
+                    missedCount = 0,
+                    stageAdvancedMissions = emptyList(),
+                    activeCoachId = null
                 )
             }
         }
@@ -1508,12 +1606,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         stageReviveUsesCount++
+        // Clear any lingering bombs on screen so the player gets a fair revive
+        synchronized(balloons) {
+            val iter = balloons.iterator()
+            while (iter.hasNext()) {
+                val b = iter.next()
+                if (b.type == BalloonType.BOMB) {
+                    createParticleBurst(b.x, b.y, Color(0xFFFFD700), count = 8)
+                    iter.remove()
+                }
+            }
+        }
         sound.playRainbowBlast()
         musicPlayer.resume()
         _uiState.update {
+            val isTimedMode = it.gameMode == GameMode.CAMPAIGN || it.gameMode == GameMode.TIME_RUSH
             it.copy(
                 gameState = GameState.PLAYING,
-                timeLeft = it.timeLeft + 15,
+                timeLeft = if (isTimedMode) it.timeLeft + 15 else it.timeLeft,
                 missedCount = 0,
                 lives = 3,
                 stageReviveUsed = true
@@ -1535,8 +1645,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun startLevelTransition(levelNum: Int) {
+    fun startLevelTransition(levelNum: Int, selectedBoosters: Set<String> = emptySet()) {
         sound.playLevelWarp()
+        pendingPreGameBoosters = selectedBoosters
         _uiState.update {
             it.copy(
                 isTransitioningLevel = true,
@@ -1545,15 +1656,27 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun finishLevelTransition() {
-        val target = _uiState.value.transitionTargetLevel ?: (_uiState.value.currentLevel + 1)
+    fun cancelLevelTransition() {
+        pendingPreGameBoosters = emptySet()
         _uiState.update {
             it.copy(
                 isTransitioningLevel = false,
                 transitionTargetLevel = null
             )
         }
-        startCampaignStage(target)
+    }
+
+    fun finishLevelTransition() {
+        val target = _uiState.value.transitionTargetLevel ?: (_uiState.value.currentLevel + 1)
+        val boostersToApply = pendingPreGameBoosters
+        pendingPreGameBoosters = emptySet()
+        _uiState.update {
+            it.copy(
+                isTransitioningLevel = false,
+                transitionTargetLevel = null
+            )
+        }
+        startCampaignStage(target, boostersToApply)
     }
 
     private fun initAmbientsForZone(zoneNum: Int) {
@@ -1662,6 +1785,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         stageReviveUsesCount = 0
         stageBombTapCount = 0
         stageConsolationPaid = false
+        bossSpawnedThisStage = false
+        pendingPreGameRainbow = false
         uiSyncAccumulator = 0f
         lastPopTime = 0L
         sessionBaselineHighScore = repository.getLifetimeHighScore()
@@ -1964,6 +2089,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
+            }
+        }
+
+        if (pendingPreGameRainbow && state.gameState == GameState.PLAYING) {
+            val hasTargets = synchronized(balloons) {
+                balloons.any { !it.popped && it.type != BalloonType.BOMB }
+            }
+            if (hasTargets) {
+                pendingPreGameRainbow = false
+                executeColorBombEffect()
             }
         }
 
@@ -2409,14 +2544,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         val type = pickBalloonType(recipe)
                         val (color, isFocus) = pickBalloonColorAndFocus(type, skin, recipe)
                         val r = computeBalloonRadius(type)
-                        val maxHp = if (type == BalloonType.SHIELDED) 2 else 1
+                        val maxHp = computeBalloonHp(type)
+                        val speed = if (type == BalloonType.MEGA_BOSS) computeBaseSpeed(type) else streamSpeed
                         pendingSpawns.add(
                             PendingSpawn(
                                 delayRemaining = i * 0.14f,
                                 x = (startX + i * dx).coerceIn(r + 15f, canvasWidth - r - 15f),
                                 y = canvasHeight + r + 20f,
                                 radius = r,
-                                vy = streamSpeed,
+                                vy = speed,
                                 type = type,
                                 color = color,
                                 shapeStyle = getBalloonShape(type, skin),
@@ -2424,6 +2560,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                                 isFocusTarget = isFocus
                             )
                         )
+                        if (type == BalloonType.MEGA_BOSS) {
+                            addFloatingText(canvasWidth / 2f, canvasHeight * 0.38f, "👑 BOSS! Counts as 1 pop — big score!", Color(0xFFFFD700))
+                        }
                     }
                 }
             }
@@ -2439,10 +2578,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 synchronized(pendingSpawns) {
                     for (i in 0 until 8) {
                         val angle = (i.toFloat() / 8f) * 6.2831853f
-                        val type = pickBalloonType(recipe)
+                        val type = pickBalloonType(recipe, allowBoss = false)
                         val (color, isFocus) = pickBalloonColorAndFocus(type, skin, recipe)
                         val r = computeBalloonRadius(type)
-                        val maxHp = if (type == BalloonType.SHIELDED) 2 else 1
+                        val maxHp = computeBalloonHp(type)
                         pendingSpawns.add(
                             PendingSpawn(
                                 delayRemaining = 0f,
@@ -2561,6 +2700,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun computeBalloonHp(type: BalloonType): Int = when (type) {
+        // Difficulty pass: boss HP starts at 10 on L10, +2 per zone capped at 28 (L10=10, L20=12, L30=14)
+        BalloonType.MEGA_BOSS -> (8 + (_uiState.value.currentLevel / 10) * 2).coerceIn(10, 28)
+        BalloonType.SHIELDED -> 2
+        else -> 1
+    }
+
     private fun scheduleSingleBalloon(recipe: StageRecipe?, skin: BalloonSkin) {
         val type = pickBalloonType(recipe)
         val radius = computeBalloonRadius(type)
@@ -2569,12 +2715,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val vy = computeBaseSpeed(type)
         val (color, isFocus) = pickBalloonColorAndFocus(type, skin, recipe)
         val shape = getBalloonShape(type, skin)
-        val maxHp = when (type) {
-            // Difficulty pass: boss HP starts at 10 on L10, +2 per zone capped at 28 (L10=10, L20=12, L30=14)
-            BalloonType.MEGA_BOSS -> (8 + (_uiState.value.currentLevel / 10) * 2).coerceIn(10, 28)
-            BalloonType.SHIELDED -> 2
-            else -> 1
-        }
+        val maxHp = computeBalloonHp(type)
         synchronized(pendingSpawns) {
             pendingSpawns.add(
                 PendingSpawn(
@@ -2603,7 +2744,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private fun radiusBase(): Float {
         val mode = _uiState.value.gameMode
         val lvl = _uiState.value.currentLevel
-        val isEarlyStage = mode == GameMode.CAMPAIGN && lvl <= 2
+        val isEarlyStage = mode == GameMode.CAMPAIGN && lvl in 1..2
         return if (isEarlyStage) (68f + Random.nextFloat() * 20f) else (56f + Random.nextFloat() * 24f)
     }
 
@@ -2621,11 +2762,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             mode == GameMode.TIME_RUSH -> 6.2f + Random.nextFloat() * 3.0f
             mode == GameMode.ARCADE -> 5.5f + Random.nextFloat() * 3.0f
             mode == GameMode.ZEN -> 2.6f + Random.nextFloat() * 1.5f
+            mode == GameMode.CLASSIC -> 4.2f + Random.nextFloat() * 2.4f
             else -> 4.2f + (lvl * 0.05f).coerceAtMost(4.5f) + Random.nextFloat() * 2.4f
         }
         return when {
-            mode == GameMode.CAMPAIGN && lvl <= 2 -> rawSpeed * 0.70f
-            mode == GameMode.CAMPAIGN && lvl <= 30 -> rawSpeed * 0.82f
+            mode == GameMode.CAMPAIGN && lvl in 1..2 -> rawSpeed * 0.70f
+            mode == GameMode.CAMPAIGN && lvl in 3..30 -> rawSpeed * 0.82f
             else -> rawSpeed
         }
     }
@@ -2649,14 +2791,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return liveBombs + queuedBombs >= cap
     }
 
-    private fun pickBalloonType(recipe: StageRecipe?): BalloonType {
+    private fun pickBalloonType(recipe: StageRecipe?, allowBoss: Boolean = true): BalloonType {
         val mode = _uiState.value.gameMode
         val lvl = _uiState.value.currentLevel
 
-        val isBossLevel = mode == GameMode.CAMPAIGN && (lvl % 10 == 0)
-        val bossAlreadySpawned = synchronized(balloons) { balloons.any { it.type == BalloonType.MEGA_BOSS && !it.popped } }
+        val isBossLevel = allowBoss && mode == GameMode.CAMPAIGN && lvl > 0 && (lvl % 10 == 0)
+        val bossAlreadyActive = bossSpawnedThisStage
+            || synchronized(balloons) { balloons.any { it.type == BalloonType.MEGA_BOSS && !it.popped } }
             || synchronized(pendingSpawns) { pendingSpawns.any { it.type == BalloonType.MEGA_BOSS } }
-        if (isBossLevel && !bossAlreadySpawned && (balloons.size <= 2 || Random.nextInt(100) < 50)) {
+        if (isBossLevel && !bossAlreadyActive && (balloons.size <= 2 || Random.nextInt(100) < 50)) {
+            bossSpawnedThisStage = true
             return BalloonType.MEGA_BOSS
         }
 
@@ -3138,14 +3282,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 freezeTimeRemaining = 4.0f
                 _uiState.update { it.copy(isFreezeActive = true) }
                 addFloatingText(b.x, b.y, "FREEZE! ❄️", Color(0xFF38BDF8))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.MULTIPLIER -> {
                 sound.playMultiplierPop()
                 multiplierTimeRemaining = 5.0f
                 _uiState.update { it.copy(isMultiplierActive = true) }
                 addFloatingText(b.x, b.y, "2X BONUS! ⭐", Color(0xFFFFD700))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.HEART -> {
                 sound.playHeartPop()
@@ -3158,7 +3302,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     // like the standard pop text does.
                     addFloatingText(b.x, b.y, "+${b.type.points * comboMult} ❤️", Color(0xFFFF5C8A))
                 }
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.GOLDEN -> {
                 sound.playGoldenPop()
@@ -3173,7 +3317,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 // Pass 27: the popup used to claim a flat +50 even when the
                 // combo/multiplier paid up to 5x that. Show the true points.
                 addFloatingText(b.x, b.y, "+${b.type.points * comboMult} ⭐ +5🪙", Color(0xFFFFD700))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.RAINBOW -> {
                 sound.playRainbowPop()
@@ -3183,7 +3327,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 _uiState.update { it.copy(coins = newCoins) }
                 // Pass 27: show the true earned points, not a flat +30.
                 addFloatingText(b.x, b.y, "+${b.type.points * comboMult} 🌈 +2🪙", Color(0xFFB388FF))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.FAST_ROCKET -> {
                 sound.playRocketSwoosh()
@@ -3194,7 +3338,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 // Pass 27: the label said +45 but this type pays 35 points —
                 // and the combo/multiplier scales it. Show the true points.
                 addFloatingText(b.x, b.y, "SPEED BONUS! 🚀 +${b.type.points * comboMult}", Color(0xFFFFB703))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.SPLITTER -> {
                 sound.playPop(b.radius)
@@ -3230,7 +3374,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         )
                     }
                 }
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.SHIELDED -> {
                 sound.playShieldCrack()
@@ -3241,7 +3385,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 // Pass 27: the label said +35 but this type pays 45 points —
                 // and the combo/multiplier scales it. Show the true points.
                 addFloatingText(b.x, b.y, "ARMOR BROKEN! 🛡️ +${b.type.points * comboMult}", Color(0xFFE2E8F0))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.MYSTERY_GIFT -> {
                 sound.playMystery()
@@ -3265,13 +3409,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         addFloatingText(b.x, b.y, "GIFT: BLIZZARD! ❄️", Color(0xFF38BDF8))
                     }
                 }
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.GHOST_PHANTOM -> {
                 sound.playGhostChime()
                 // Pass 27: show the true earned points, not a flat +40.
                 addFloatingText(b.x, b.y, "GHOST POP! 👻 +${b.type.points * comboMult}", Color(0xFFE2E8F0))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.GOLDEN_PIGGY -> {
                 sound.playPiggyJackpot()
@@ -3280,26 +3424,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 // Pass 37: publish the award to _uiState (see GOLDEN).
                 _uiState.update { it.copy(coins = newCoins) }
                 addFloatingText(b.x, b.y, "JACKPOT! 🐷 +15🪙", Color(0xFFF59E0B))
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.ELECTRIC_STORM -> {
                 sound.playZap()
                 createLightningBolt(startX = b.x, startY = 0f, endX = b.x, endY = b.y)
                 addFloatingText(b.x, b.y, "THUNDER ZAP! ⚡", Color(0xFF38BDF8))
-                // Chain pop nearby balloons with lightning arcs
-                // Pass 26: chained balloons join the combo. Each chain pop
-                // increments the combo (and max combo) from the running
-                // value and hands it to applyScoreAndPop, so a storm that
-                // clears a cluster actually builds the streak instead of
-                // leaving it flat. Scoring is unchanged — every chained
-                // balloon still scores with the storm's comboMult — and the
-                // storm's own pop keeps its existing behaviour (like the
-                // other specials it does not advance the combo itself).
-                // The storm's final applyScoreAndPop below reads the
-                // chain-updated combo through its default, so it preserves
-                // the streak rather than overwriting it.
-                var chainCombo = _uiState.value.combo
-                var chainMaxCombo = _uiState.value.maxCombo
+                var chainCombo = newCombo
+                var chainMaxCombo = newMaxCombo
                 synchronized(balloons) {
                     for (other in balloons) {
                         if (!other.popped && other != b && hypot(other.x - b.x, other.y - b.y) <= 280f) {
@@ -3314,7 +3446,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, chainCombo, chainMaxCombo)
             }
             BalloonType.MEGA_BOSS -> {
                 sound.playMegaBossDefeat()
@@ -3325,7 +3457,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 // Pass 27: show the true earned points, not a flat +500.
                 addFloatingText(b.x, b.y, "BOSS DEFEATED! 👑 +${b.type.points * comboMult}", Color(0xFFFFD700))
                 _uiState.update { it.copy(coins = newCoins, gems = newGems) }
-                applyScoreAndPop(b, comboMult)
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             else -> {
                 sound.playBalloonPop(b.type, b.radius)
@@ -3737,48 +3869,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             InGameBooster.COLOR_BOMB -> {
-                sound.playRainbowBlast()
-                currentScreenShake = 16f
-                _uiState.update {
-                    it.copy(
-                        screenShake = 16f,
-                        bannerMessage = "🌈 COLOR BOMB DISCO CASCADE!"
-                    )
-                }
-
-                val activeBalloons = synchronized(balloons) { balloons.filter { !it.popped && it.type != BalloonType.BOMB } }
-                if (activeBalloons.isNotEmpty()) {
-                    val grouped = activeBalloons.groupBy { it.color }
-                    val mostCommonColor = grouped.maxByOrNull { it.value.size }?.key ?: activeBalloons.first().color
-                    val targets = activeBalloons.filter { it.color == mostCommonColor }
-
-                    // Pass 30 (audit P5, conservative): the snapshot was
-                    // taken inside synchronized(balloons) but targets
-                    // were marked popped outside the lock — mark them
-                    // inside the lock first (in-loop writes stay as
-                    // idempotent re-writes).
-                    synchronized(balloons) {
-                        for (b in targets) b.popped = true
-                    }
-
-                    // Pass 29 (audit M5): print the points actually paid
-                    // (points x4 per balloon via applyScoreAndPop) instead
-                    // of the invented flat "+200" on every balloon.
-                    val colorScoreBefore = _uiState.value.score
-                    for (b in targets) {
-                        b.popped = true
-                        applyScoreAndPop(b, comboMultiplier = 4)
-                        createParticleBurst(b.x, b.y, b.color, count = 18)
-                        createShockwave(b.x, b.y, Color(0xFFFFD700), maxRadius = 130f)
-                    }
-                    val colorTotal = _uiState.value.score - colorScoreBefore
-                    if (colorTotal > 0) {
-                        addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "+$colorTotal 🌈 COLOR CRUSH!", Color(0xFFFFB703))
-                    }
-                    triggerCandyPraise("COLOR CRUSH! 🌈")
-                } else {
-                    addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "🌈 RAINBOW BURST!", Color(0xFFFF5C8A))
-                }
+                executeColorBombEffect()
             }
 
             InGameBooster.HAMMER_SMASH -> {
@@ -3854,6 +3945,45 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 addFloatingText(cx, cy, "🌀 VORTEX! +${_uiState.value.score - tornadoScoreBefore}", Color(0xFF3ED6A5))
                 triggerCandyPraise("VORTEX! 🌀")
             }
+        }
+    }
+
+    private fun executeColorBombEffect() {
+        sound.playRainbowBlast()
+        currentScreenShake = 16f
+        _uiState.update {
+            it.copy(
+                screenShake = 16f,
+                bannerMessage = "🌈 COLOR BOMB DISCO CASCADE!"
+            )
+        }
+
+        val activeBalloons = synchronized(balloons) {
+            balloons.filter { !it.popped && it.type != BalloonType.BOMB && it.type != BalloonType.MEGA_BOSS }
+        }
+        if (activeBalloons.isNotEmpty()) {
+            val grouped = activeBalloons.groupBy { it.color }
+            val mostCommonColor = grouped.maxByOrNull { it.value.size }?.key ?: activeBalloons.first().color
+            val targets = activeBalloons.filter { it.color == mostCommonColor }
+
+            synchronized(balloons) {
+                for (b in targets) b.popped = true
+            }
+
+            val colorScoreBefore = _uiState.value.score
+            for (b in targets) {
+                b.popped = true
+                applyScoreAndPop(b, comboMultiplier = 4)
+                createParticleBurst(b.x, b.y, b.color, count = 18)
+                createShockwave(b.x, b.y, Color(0xFFFFD700), maxRadius = 130f)
+            }
+            val colorTotal = _uiState.value.score - colorScoreBefore
+            if (colorTotal > 0) {
+                addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "+$colorTotal 🌈 COLOR CRUSH!", Color(0xFFFFB703))
+            }
+            triggerCandyPraise("COLOR CRUSH! 🌈")
+        } else {
+            addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "🌈 RAINBOW BURST!", Color(0xFFFF5C8A))
         }
     }
 
@@ -4370,8 +4500,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         // In one level: first skill use is default. Subsequent uses double the cooldown and rarity!
+        val skillLvl = repository.getSkillLevel(skill.id).coerceIn(1, skill.maxLevel)
+        val levelCdScale = (1f - (skillLvl - 1) * 0.15f).coerceAtLeast(0.65f)
         val cooldownMultiplier = 1 shl stageSkillUsesCount.coerceAtMost(3)
-        val effectiveCooldown = skill.cooldownSeconds * cooldownMultiplier
+        val effectiveCooldown = (skill.cooldownSeconds * levelCdScale * cooldownMultiplier).coerceAtLeast(8f)
 
         internalSkillEnergy = 0f
         internalSkillCooldown = effectiveCooldown
@@ -4381,29 +4513,31 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         when (skill.type) {
             SkillType.HAMMER_SLIDE, SkillType.CONTINUOUS_SLICE -> {
-                // 5-second Hammer Slide superpower!
-                hammerSlideTimeRemaining = 5.0f
+                val slideDuration = 5.0f + (skillLvl - 1) * 1.0f
+                val slideSecs = slideDuration.toInt()
+                hammerSlideTimeRemaining = slideDuration
                 sound.playHammerSmash(5)
                 sound.playThunder()
                 currentScreenShake = 20f
 
-                addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "🔨⚡ 5s HAMMER SLIDE!", Color(0xFFFFD700))
+                addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "🔨⚡ ${slideSecs}s HAMMER SLIDE!", Color(0xFFFFD700))
                 _uiState.update {
                     it.copy(
                         isHammerSlideActive = true,
-                        hammerSlideTimeRemaining = 5.0f,
+                        hammerSlideTimeRemaining = slideDuration,
                         skillEnergy = 0f,
                         skillCooldownRemaining = effectiveCooldown,
                         stageSkillUsesCount = stageSkillUsesCount,
                         screenShake = 20f,
                         screenFlashAlpha = 0.6f,
                         candyPraise = "SLIDE HAMMER! 🔨⚡",
-                        bannerMessage = "⚡ HAMMER SLIDE ACTIVATED (5s)! SLIDE TO SMASH!"
+                        bannerMessage = "⚡ HAMMER SLIDE ACTIVATED (${slideSecs}s)! SLIDE TO SMASH!"
                     )
                 }
             }
             SkillType.TIME_FREEZE -> {
-                freezeTimeRemaining = 6.0f
+                val freezeDuration = 6.0f + (skillLvl - 1) * 1.5f
+                freezeTimeRemaining = freezeDuration
                 sound.playFreeze()
                 currentScreenShake = 12f
                 addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "⏱️ CHRONO STASIS!", Color(0xFF38BDF8))
@@ -4415,14 +4549,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         stageSkillUsesCount = stageSkillUsesCount,
                         screenShake = 12f,
                         candyPraise = "FROZEN! ❄️",
-                        bannerMessage = "⏱️ TIME SLOWED FOR 6 SECONDS!"
+                        bannerMessage = "⏱️ TIME SLOWED FOR ${freezeDuration.toInt()} SECONDS!"
                     )
                 }
             }
             SkillType.MAGNET_PULL -> {
-                // Pass 28 (audit B3): 6-second duration, counted down in
-                // stepFrame() (same pattern as TIME_FREEZE's 6s).
-                magnetTimeRemaining = 6.0f
+                // Pass 28 (audit B3): duration counted down in stepFrame().
+                val magnetDuration = 6.0f + (skillLvl - 1) * 1.5f
+                magnetTimeRemaining = magnetDuration
                 sound.playPop()
                 currentScreenShake = 14f
                 addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "🧲 VORTEX MAGNET!", Color(0xFFFF5C8A))
@@ -4434,7 +4568,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         stageSkillUsesCount = stageSkillUsesCount,
                         screenShake = 14f,
                         candyPraise = "MAGNETIC! 🧲",
-                        bannerMessage = "🧲 VORTEX MAGNET ACTIVATED!"
+                        bannerMessage = "🧲 VORTEX MAGNET ACTIVATED (${magnetDuration.toInt()}s)!"
                     )
                 }
             }
@@ -4459,20 +4593,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     _uiState.update { it.copy(coins = newCoins) }
                 }
 
-                // Pop visible non-bomb balloons
-                // Pass 28 (audit B4): applyScoreAndPop is the SINGLE
-                // counting path — it already adds each balloon's score
-                // and +1 poppedCount. The old code then added
-                // poppedOnScreen to poppedCount AGAIN plus a flat
-                // +60/pop, double-counting every pop toward the stage
-                // goal. The announcement now reports the score the
-                // loop actually earned.
+                val blastMult = 2 + (skillLvl - 1)
                 val scoreBeforeBlast = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
-                        if (!b.popped) {
+                        if (!b.popped && b.type != BalloonType.MEGA_BOSS) {
                             b.popped = true
-                            applyScoreAndPop(b, 2)
+                            applyScoreAndPop(b, blastMult)
                             createParticleBurst(b.x, b.y, b.color, count = 8)
                         }
                     }
@@ -4634,7 +4761,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
         }
 
-        viewModelScope.launch {
+        wheelSpinJob?.cancel()
+        wheelSpinJob = viewModelScope.launch {
             val totalSegments = GameConstants.WHEEL_SEGMENTS.size
             val winningIndex = Random.nextInt(totalSegments)
             val segmentAngle = 360f / totalSegments
@@ -4756,7 +4884,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             "quest_special_pop_10" -> state.lifetimeSpecialPops
             "quest_combo_5", "quest_combo_10" -> state.lifetimeMaxCombo
             "quest_spin_wheel" -> state.wheelSpins
-            "quest_stage_5", "quest_stage_10", "quest_stage_clear_3star" -> state.completedLevels.size
+            "quest_stage_5", "quest_stage_10" -> state.completedLevels.size
+            "quest_stage_clear_3star" -> state.completedLevels.values.count { it >= 3 }
             // Pass 29 (audit M6): real earned stars — was
             // completedLevels.size * 3, which assumed every clear was a
             // 3-star clear and completed the 15-star quest after 5 clears.

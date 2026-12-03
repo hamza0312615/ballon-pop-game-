@@ -114,6 +114,7 @@ fun HomeScreen(
     zoneStars: Int = 0,
     winStreak: Int = 0,
     currentStageStarsEarned: Int = 0,
+    boosterCounts: Map<String, Int> = emptyMap(),
     dailyMissions: List<DailyMissionState> = emptyList(),
     onOpenCampaign: () -> Unit,
     onPlayCurrentStage: (level: Int, selectedBoosters: Set<String>) -> Unit = { _, _ -> onOpenCampaign() },
@@ -455,6 +456,7 @@ fun HomeScreen(
                 timeLimit = currentRecipe.timeLimit,
                 maxMissesAllowed = currentRecipe.maxMisses,
                 userCoins = coins,
+                boosterCounts = boosterCounts,
                 winStreak = winStreak,
                 zoneStars = zoneStars,
                 onStartLevel = { selectedBoosters ->
@@ -615,7 +617,7 @@ private fun HomeDailyCard(
             text = if (canClaimGift) "CLAIM" else "VIEW",
             onClick = onActionClick,
             style = if (canClaimGift) JewelButtonStyle.SUNSET else JewelButtonStyle.PLUM,
-            minHeight = 40.dp,
+            minHeight = 48.dp,
             shape = RoundedCornerShape(14.dp),
             testTag = if (canClaimGift) "home_daily_gifts_button" else "home_quick_quests",
             modifier = Modifier.width(92.dp)

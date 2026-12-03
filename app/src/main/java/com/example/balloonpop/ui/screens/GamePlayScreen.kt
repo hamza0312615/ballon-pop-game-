@@ -47,6 +47,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.balloonpop.ads.AdMobManager
 import com.example.balloonpop.model.*
 import com.example.balloonpop.ui.components.*
@@ -146,7 +149,38 @@ fun GamePlayScreen(
 
     // Pass 25: 3-2-1-GO resume countdown (game stays PAUSED until GO)
     val beginResumeCountdown: () -> Unit = {
-        if (resumeCountdown == null) resumeCountdown = 3
+        if (resumeCountdown == null && gameState == GameState.PAUSED) {
+            resumeCountdown = 3
+        }
+    }
+
+    // Cancel any in-flight resume countdown if app backgrounds or leaves PAUSED
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                resumeCountdown = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(gameState) {
+        if (gameState != GameState.PAUSED && resumeCountdown != null) {
+            resumeCountdown = null
+        }
+    }
+
+    // Auto-dismiss NEW HIGH SCORE top banner after 3s so praise banners aren't blocked
+    var showHighScoreBanner by remember { mutableStateOf(false) }
+    LaunchedEffect(isNewHighScore) {
+        if (isNewHighScore) {
+            showHighScoreBanner = true
+            delay(3000L)
+            showHighScoreBanner = false
+        } else {
+            showHighScoreBanner = false
+        }
     }
 
     // Score scale punch
@@ -280,17 +314,18 @@ fun GamePlayScreen(
         gameState != GameState.PLAYING || isTransitioningLevel -> null
         showGoalBannerDrop -> "objective"
         showRushBanner -> "rush"
-        isNewHighScore -> "highscore"
+        showHighScoreBanner -> "highscore"
         showComboHintBanner -> "combohint"
         candyPraise != null -> "praise"
         else -> null
     }
 
     val showHeartsHud = gameMode == GameMode.CLASSIC ||
+        gameMode == GameMode.ARCADE ||
         (gameMode == GameMode.CAMPAIGN && (objectiveType == StageObjectiveType.BOMB_SURVIVAL || currentLevel >= 2 || lives < 3))
 
-    val isBossStage = (currentLevel % 10 == 0 && gameMode == GameMode.CAMPAIGN)
-    val activeBoss = balloons.find { it.type == BalloonType.MEGA_BOSS && !it.popped }
+    val isBossStage = (currentLevel > 0 && currentLevel % 10 == 0 && gameMode == GameMode.CAMPAIGN)
+    val activeBoss = synchronized(balloons) { balloons.find { it.type == BalloonType.MEGA_BOSS && !it.popped } }
     val isBossBarVisible = isBossStage && gameState == GameState.PLAYING && activeBoss != null
     val topBannerPadding = if (isBossBarVisible) 152.dp else 104.dp
 
@@ -1391,7 +1426,7 @@ private fun Stage1FtueOverlay(
         label = "ftueRing"
     )
 
-    val firstBalloon = balloons.firstOrNull { !it.popped && it.type == BalloonType.STANDARD }
+    val firstBalloon = synchronized(balloons) { balloons.firstOrNull { !it.popped && it.type == BalloonType.STANDARD } }
     val tipText = when (step) {
         0 -> "Tap balloons to pop them!"
         1 -> "Fill this goal bar to win!"
@@ -1623,7 +1658,7 @@ private fun SkillPowerUpButton(
     skillCooldownRemaining: Float,
     onActivateSkill: () -> Unit
 ) {
-    val isReady = skillCooldownRemaining <= 0f && skillEnergy >= 100f
+    val isReady = skillCooldownRemaining <= 0f && skillEnergy >= 99f
     val chargeFraction = (skillEnergy / 100f).coerceIn(0f, 1f)
 
     val infiniteTransition = rememberInfiniteTransition(label = "skill_pulse")

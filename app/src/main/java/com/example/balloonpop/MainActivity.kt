@@ -140,10 +140,14 @@ class MainActivity : ComponentActivity() {
                     if (uiState.isSettingsOpen) {
                         viewModel.closeSettings()
                     } else if (uiState.currentScreen == CurrentScreen.GAMEPLAY) {
-                        if (uiState.gameState == GameState.PLAYING) {
-                            viewModel.pauseGame()
-                        } else {
-                            viewModel.navigateTo(CurrentScreen.HOME)
+                        when {
+                            uiState.isTransitioningLevel -> {
+                                viewModel.cancelLevelTransition()
+                                viewModel.navigateTo(CurrentScreen.CAMPAIGN_MAP)
+                            }
+                            uiState.gameState == GameState.PLAYING -> viewModel.pauseGame()
+                            uiState.gameState == GameState.PAUSED -> viewModel.resumeGame()
+                            else -> viewModel.navigateTo(CurrentScreen.HOME)
                         }
                     } else {
                         viewModel.clearBannerMessage()
@@ -226,10 +230,11 @@ class MainActivity : ComponentActivity() {
                                             zoneStars = currentZoneStars,
                                             winStreak = uiState.winStreak,
                                             currentStageStarsEarned = uiState.completedLevels[nextUnlockedLevel] ?: 0,
+                                            boosterCounts = uiState.boosterCounts,
                                             dailyMissions = uiState.dailyMissions,
                                             onOpenCampaign = { viewModel.navigateTo(CurrentScreen.CAMPAIGN_MAP) },
-                                            onPlayCurrentStage = { levelNum, _ ->
-                                                viewModel.startLevelTransition(levelNum)
+                                            onPlayCurrentStage = { levelNum, selectedBoosters ->
+                                                viewModel.startLevelTransition(levelNum, selectedBoosters)
                                                 viewModel.navigateTo(CurrentScreen.GAMEPLAY)
                                             },
                                             onOpenSkillVault = { viewModel.navigateTo(CurrentScreen.SKILL_VAULT) },
@@ -282,8 +287,9 @@ class MainActivity : ComponentActivity() {
                                             gems = uiState.gems,
                                             lives = uiState.lives,
                                             winStreak = uiState.winStreak,
-                                            onSelectLevel = { levelNum, _ ->
-                                                viewModel.startLevelTransition(levelNum)
+                                            boosterCounts = uiState.boosterCounts,
+                                            onSelectLevel = { levelNum, selectedBoosters ->
+                                                viewModel.startLevelTransition(levelNum, selectedBoosters)
                                                 viewModel.navigateTo(CurrentScreen.GAMEPLAY)
                                             },
                                             onClaimMilestoneChest = { milestoneLevel ->
@@ -413,6 +419,8 @@ class MainActivity : ComponentActivity() {
                                             streakResetNotice = uiState.dailyTrackResetStreakNotice,
                                             instantSpinsUsedToday = instantSpinsUsedToday,
                                             instantSpinDailyCap = 5,
+                                            coins = uiState.coins,
+                                            gems = uiState.gems,
                                             onClaimDailyGift = { viewModel.claimDailyTrackGift() },
                                             onSpinFree = {
                                                 viewModel.spinFortuneWheel(isFreeSpin = true)
@@ -434,6 +442,7 @@ class MainActivity : ComponentActivity() {
                                             lifetimePops = uiState.lifetimePops,
                                             lifetimeMaxCombo = uiState.lifetimeMaxCombo,
                                             completedLevelsCount = uiState.completedLevels.size,
+                                            threeStarStagesCount = uiState.completedLevels.values.count { it >= 3 },
                                             totalStars = uiState.completedLevels.values.sum(),
                                             lifetimeSpecialPops = uiState.lifetimeSpecialPops,
                                             wheelSpins = uiState.wheelSpins,

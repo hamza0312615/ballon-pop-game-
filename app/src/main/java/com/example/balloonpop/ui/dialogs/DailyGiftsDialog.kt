@@ -117,6 +117,8 @@ fun DailyGiftsTrackContent(
             }
         }
 
+        val completedFullCycleToday = !canClaimToday && currentDay == 1
+
         // Days 1-6 (2 rows of 3)
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -128,9 +130,9 @@ fun DailyGiftsTrackContent(
             ) {
                 for (d in 1..3) {
                     val def = DAILY_GIFTS_TRACK[d - 1]
-                    val isClaimed = d < currentDay || (d == currentDay && !canClaimToday)
+                    val isClaimed = completedFullCycleToday || d < currentDay
                     val isTodayClaimable = (d == currentDay && canClaimToday)
-                    val isLocked = d > currentDay
+                    val isLocked = !completedFullCycleToday && (if (canClaimToday) d > currentDay else d >= currentDay)
                     DayGiftCard(
                         def = def,
                         isClaimed = isClaimed,
@@ -149,9 +151,9 @@ fun DailyGiftsTrackContent(
             ) {
                 for (d in 4..6) {
                     val def = DAILY_GIFTS_TRACK[d - 1]
-                    val isClaimed = d < currentDay || (d == currentDay && !canClaimToday)
+                    val isClaimed = completedFullCycleToday || d < currentDay
                     val isTodayClaimable = (d == currentDay && canClaimToday)
-                    val isLocked = d > currentDay
+                    val isLocked = !completedFullCycleToday && (if (canClaimToday) d > currentDay else d >= currentDay)
                     DayGiftCard(
                         def = def,
                         isClaimed = isClaimed,
@@ -167,9 +169,9 @@ fun DailyGiftsTrackContent(
 
         // Day 7: Featured Royal Chest Card (Full Width)
         val day7Def = DAILY_GIFTS_TRACK[6]
-        val isDay7Claimed = currentDay == 7 && !canClaimToday
+        val isDay7Claimed = completedFullCycleToday
         val isDay7Today = currentDay == 7 && canClaimToday
-        val isDay7Locked = currentDay < 7
+        val isDay7Locked = !isDay7Claimed && !isDay7Today
         Day7FeaturedCard(
             def = day7Def,
             isClaimed = isDay7Claimed,
@@ -225,10 +227,15 @@ fun DailyGiftsDialog(
     onClaimToday: () -> Unit,
     onDismiss: () -> Unit
 ) {
+    val dialogSubtitle = when {
+        canClaimToday -> "Day $currentDay of 7 • Come back daily for toybox rewards!"
+        currentDay == 1 -> "All 7 days claimed! Fresh 7-day track starts tomorrow!"
+        else -> "Day ${currentDay - 1} claimed! Come back tomorrow for Day $currentDay!"
+    }
     ToyPanelDialog(
         onDismiss = onDismiss,
         ribbonText = "DAILY GIFTS",
-        subtitle = "Day $currentDay of 7 • Come back daily for toybox rewards!",
+        subtitle = dialogSubtitle,
         closeTestTag = "daily_gifts_close_button",
         dialogTestTag = "daily_gifts_dialog"
     ) {
