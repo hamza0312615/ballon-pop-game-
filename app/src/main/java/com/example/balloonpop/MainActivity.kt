@@ -364,12 +364,20 @@ class MainActivity : ComponentActivity() {
                                             onBuyTheme = { theme -> viewModel.buyTheme(theme) },
                                             onClaimDiamondPack = { pack ->
                                                 if (pack.isAdReward) {
-                                                    AdMobManager.showRewardedAd(
-                                                        this@MainActivity,
-                                                        onRewardEarned = {
-                                                            viewModel.claimDiamondPack(pack)
-                                                        }
-                                                    )
+                                                    // Pass 45: the ad pack shares the 5/day
+                                                    // rewarded-grant cap — check before the
+                                                    // ad plays so a capped player never
+                                                    // watches one for a refused grant.
+                                                    if (!viewModel.isRewardedCoinsGrantAvailable()) {
+                                                        viewModel.showRewardedCoinsCapBanner()
+                                                    } else {
+                                                        AdMobManager.showRewardedAd(
+                                                            this@MainActivity,
+                                                            onRewardEarned = {
+                                                                viewModel.claimDiamondPack(pack)
+                                                            }
+                                                        )
+                                                    }
                                                 } else {
                                                     viewModel.claimDiamondPack(pack)
                                                 }

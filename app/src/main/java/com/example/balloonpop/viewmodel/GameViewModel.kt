@@ -1048,6 +1048,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (pack.isAdReward) {
+            // Pass 45: the ad pack is a rewarded-ad gem grant, so it shares
+            // the A5 5/day rewarded-grant cap with the shop banner reward —
+            // without this it was uncapped: +10 gems per ad, unlimited,
+            // which devalues every gem-priced item. Choke-point re-check
+            // mirrors rewardAdCoinsAndGems(); MainActivity pre-checks
+            // before the ad plays so a capped player never watches one
+            // for a refused grant.
+            if (!isRewardedCoinsGrantAvailable()) {
+                showRewardedCoinsCapBanner()
+                return
+            }
+            val todayStr = todayDateString()
+            val newUsedCount = rewardedCoinsUsedToday() + 1
+            repository.setRewardedCoinsUsage(newUsedCount, todayStr)
+            repository.incrementShopAdCoinsUsedToday(todayStr)
             val newGems = state.gems + pack.diamondsAmount
             repository.setGems(newGems)
             sound.playStageClear()
@@ -1055,6 +1070,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.update {
                 it.copy(
                     gems = newGems,
+                    shopAdCoinsUsedToday = newUsedCount,
                     bannerMessage = "Ad Completed! Claimed +${pack.diamondsAmount} 💎!"
                 )
             }
@@ -1182,7 +1198,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         } else {
+            // Pass 45: the failure branch used to play the fail sound with
+            // no message — a tap on an unaffordable blade looked like a
+            // dead button. Mirrors the hammer/frame/flame/skin branches.
             sound.playPurchaseFail()
+            _uiState.update { it.copy(bannerMessage = "Not enough currency for ${blade.name}!") }
         }
     }
 
@@ -1308,6 +1328,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     equippedThemeId = theme.id
                 )
             }
+        } else {
+            // Pass 45: buyTheme had no failure branch at all — an
+            // unaffordable tap did nothing (no sound, no message) and
+            // looked like a dead button. Mirrors the other shop buys.
+            sound.playPurchaseFail()
+            _uiState.update { it.copy(bannerMessage = "Not enough currency for ${theme.name}!") }
         }
     }
 
