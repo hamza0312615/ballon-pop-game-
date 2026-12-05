@@ -1,3 +1,4 @@
+successfully downloaded text file (SHA: efdfa89adda501cc5d72a900616d6ba89c86dec5)
 package com.example.balloonpop
 
 import android.Manifest
@@ -409,9 +410,17 @@ class MainActivity : ComponentActivity() {
                                         )
                                     }
                                     CurrentScreen.DAILY_WHEEL -> {
-                                        val todayStr = remember {
-                                            java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-                                        }
+                                        // Pass 46: todayStr must be the
+                                        // CURRENT date on every
+                                        // recomposition, not the date the
+                                        // screen was first composed —
+                                        // remember{} froze it, so a
+                                        // screen open across midnight kept
+                                        // showing yesterday's instant-spin
+                                        // count (5/5, capped) on the new
+                                        // day until the screen was
+                                        // re-entered.
+                                        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
                                         val instantSpinsUsedToday = if (viewModel.repository.getInstantSpinDate() == todayStr) {
                                             viewModel.repository.getInstantSpinCountToday()
                                         } else 0

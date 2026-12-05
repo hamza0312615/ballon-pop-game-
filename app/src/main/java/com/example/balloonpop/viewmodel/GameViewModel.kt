@@ -1,3 +1,4 @@
+successfully downloaded text file (SHA: 5122be3f3cbb8d15434245c7ed0b4a05d86b028a)
 package com.example.balloonpop.viewmodel
 
 import android.app.Application
@@ -515,6 +516,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun openDailySurface(initialTab: Int = 0) {
+        // Pass 46: re-check the 7-day track every time the surface opens.
+        // checkDailyTrackStatus() used to run only in init, so a process
+        // alive across midnight kept yesterday's day/claim state and the
+        // new day's gift stayed locked ("COME BACK TOMORROW") until a
+        // cold restart. The check is idempotent — same-day values are
+        // identical — so opening the surface never changes anything else.
+        checkDailyTrackStatus()
         _uiState.update { it.copy(dailySurfaceInitialTab = initialTab.coerceIn(0, 1)) }
         navigateTo(CurrentScreen.DAILY_WHEEL)
     }
@@ -4748,7 +4756,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val isReady = isDailySpinReady()
         if (isFreeSpin && !bypassCooldown && !isReady) {
-            _uiState.update { it.copy(bannerMessage = "Daily spin is on cooldown! Use Instant Spin.") }
+            // Pass 46: isDailySpinReady() is false for two different
+            // reasons — the 24h cooldown, or the clock-integrity guard.
+            // When the cooldown has already elapsed (0ms left) the
+            // refusal is the integrity guard, so say that instead of
+            // "on cooldown", which sent players to Instant Spin for a
+            // spin the clock check would never allow.
+            val message = if (getDailySpinRemainingMillis() == 0L) {
+                "Daily spin unavailable — device clock changed. Try again later."
+            } else {
+                "Daily spin is on cooldown! Use Instant Spin."
+            }
+            _uiState.update { it.copy(bannerMessage = message) }
             return
         }
 
@@ -5041,6 +5060,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onAppForegrounded() {
         sound.resumeAll()
         musicPlayer.onActivityResume()
+        // Pass 46: same midnight staleness as openDailySurface — a warm
+        // process returning after midnight must re-evaluate the 7-day
+        // track, or the Home daily card and GIFTS tab keep offering
+        // yesterday's (already claimed) state.
+        checkDailyTrackStatus()
     }
 
     fun onAppBackgrounded() {
