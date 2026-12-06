@@ -1,4 +1,3 @@
-successfully downloaded text file (SHA: 5122be3f3cbb8d15434245c7ed0b4a05d86b028a)
 package com.example.balloonpop.viewmodel
 
 import android.app.Application
@@ -935,6 +934,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             tryTriggerCoach("mapstars")
         } else if (screen == CurrentScreen.HOME) {
             checkHomeCoachMarks()
+        } else if (screen == CurrentScreen.QUESTS) {
+            // Pass 47: the Quests tab reads _uiState.dailyMissions, which
+            // is only refreshed at init / stage boundaries / progress
+            // events — opening the tab after midnight would otherwise show
+            // yesterday's missions (possibly already claimed) until the
+            // next stage. Idempotent on the same day.
+            refreshDailyMissions()
         }
     }
 
@@ -5065,6 +5071,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // track, or the Home daily card and GIFTS tab keep offering
         // yesterday's (already claimed) state.
         checkDailyTrackStatus()
+        // Pass 47: same staleness, Daily Missions — refreshDailyMissions()
+        // used to run only at init / stage start / stage end / progress
+        // events, so a warm process returning after midnight kept
+        // yesterday's 3 missions (IDs, progress, claimed flags) on the
+        // Home card and the Quests tab until the next stage. The refresh
+        // is idempotent — same-day values are identical — so foregrounding
+        // never changes anything else.
+        refreshDailyMissions()
     }
 
     fun onAppBackgrounded() {
