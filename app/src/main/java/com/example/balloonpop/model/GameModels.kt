@@ -1452,7 +1452,7 @@ object GameConstants {
             type = SkillType.TIME_FREEZE,
             name = "Chrono Stasis",
             icon = "⏱️",
-            description = "Slow down all rising balloons by 75% for 6 seconds to execute precision combos and chain pops.",
+            description = "Slow down all rising balloons by 65% for 6 seconds to execute precision combos and chain pops.",
             unlockCostCoins = 1800,
             unlockCostGems = 25,
             maxLevel = 3,

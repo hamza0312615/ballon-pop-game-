@@ -192,7 +192,7 @@ fun SkillsListContent(
                         )
                     }
                     Text(
-                        text = "Your Hero Skill charges as you pop (up to Level 3). At 100%, tap SKILL in a stage to unleash it.",
+                        text = "Your Hero Skill charges as you pop (up to Level 3). At 100%, tap SKILL in a stage to unleash it. Using it again in the same stage doubles its cooldown.",
                         fontFamily = NunitoFontFamily,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -361,7 +361,7 @@ private fun ToySkillCard(
                     "skill_shockwave" -> "${currentLevel + 1}x Blast"
                     else -> "${5 + (currentLevel - 1)}s Active"
                 }
-                val scaledCooldown = (skill.cooldownSeconds * (1f - (currentLevel - 1) * 0.15f).coerceAtLeast(0.55f)).toInt()
+                val scaledCooldown = (skill.cooldownSeconds * (1f - (currentLevel - 1) * 0.15f).coerceAtLeast(0.65f)).toInt()
                 SkillStatLabel(
                     text = "Level $currentLevel/${skill.maxLevel}",
                     color = ToyLimeLight
