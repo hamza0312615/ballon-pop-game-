@@ -9,7 +9,15 @@ class GameRepository(context: Context) {
 
     init {
         verifyAndRepairIntegrity()
-        recordTimeAnchor()
+        // Pass 49: anchor ONLY when none exists (first run). recordTimeAnchor()
+        // used to run on every construction, and GameViewModel builds a fresh
+        // GameRepository on every app launch — so a clock jump made while the
+        // app was closed was overwritten with the spoofed "now" before
+        // isDailySpinReady() could ever compare against it, and the
+        // anti-clock-manipulation guard could never fire. The anchor is now
+        // a last-known-good marker: written on first run, advanced only by
+        // a check that passes (isTimeIntegrityValid) or a sane spin claim.
+        recordTimeAnchorIfAbsent()
     }
 
     private fun saveIntegritySignature() {
@@ -54,11 +62,33 @@ class GameRepository(context: Context) {
             .apply()
     }
 
+    private fun recordTimeAnchorIfAbsent() {
+        val lastWall = prefs.getLong("sec_wall_time", 0L)
+        val lastElapsed = prefs.getLong("sec_elapsed_time", 0L)
+        if (lastWall <= 0L || lastElapsed <= 0L) {
+            recordTimeAnchor()
+        }
+    }
+
     fun isTimeIntegrityValid(): Boolean {
         val lastWall = prefs.getLong("sec_wall_time", 0L)
         val lastElapsed = prefs.getLong("sec_elapsed_time", 0L)
         val valid = SecurityGuard.validateTimeIntegrity(System.currentTimeMillis(), lastWall, lastElapsed)
-        recordTimeAnchor()
+        // Pass 49: advance the anchor ONLY when the check passes. It used to
+        // re-anchor unconditionally, so one failed check wrote the spoofed
+        // time as the new anchor and the very next check passed — the guard
+        // was one-shot even inside a single process (open Daily Rewards
+        // twice and the second open granted the spin). With the anchor held
+        // at the last known-good time, the guard keeps failing until the
+        // clock returns to a sane value; forward time flow recovers on its
+        // own, and the forward-jump case clears after 12h of real elapsed
+        // time, per validateTimeIntegrity's own rule. Only the free daily
+        // spin is gated by this check — paid Instant Spins and rewarded-ad
+        // spins never consult it — so a lockout costs a bonus, never a
+        // purchase.
+        if (valid) {
+            recordTimeAnchor()
+        }
         return valid
     }
 
@@ -220,7 +250,14 @@ class GameRepository(context: Context) {
     fun getLastDailySpinTimestamp(): Long = prefs.getLong("last_daily_spin_ts", 0L)
     fun setLastDailySpinTimestamp(ts: Long) {
         prefs.edit().putLong("last_daily_spin_ts", ts).apply()
-        recordTimeAnchor()
+        // Pass 49: advance the anchor only when the clock reads sane.
+        // Claiming a paid/ad spin used to re-anchor unconditionally, which
+        // laundered a spoofed clock into the anchor — the next free-spin
+        // check then compared spoofed-now against spoofed-anchor and
+        // passed. isTimeIntegrityValid() advances the anchor itself on a
+        // pass and leaves it alone on a fail, so this call is the whole
+        // fix; a legit claim (sane clock) anchors exactly as before.
+        isTimeIntegrityValid()
     }
 
     fun getDailyStreakDay(): Int = prefs.getInt("daily_streak_day", 1).coerceIn(1, 7)
