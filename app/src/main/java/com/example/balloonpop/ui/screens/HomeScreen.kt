@@ -129,7 +129,6 @@ fun HomeScreen(
     onStartCustomChallenge: (timeSeconds: Int, targetPops: Int, maxMisses: Int) -> Unit = { _, _, _ -> },
     dailyTrackDay: Int = 1,
     dailyTrackCanClaimToday: Boolean = true,
-    dailyTrackResetStreakNotice: Boolean = false,
     onClaimDailyGift: () -> Unit = {},
     activeCoachId: String? = null,
     onCheckHomeCoaches: () -> Unit = {},

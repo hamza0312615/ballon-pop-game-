@@ -70,6 +70,11 @@ fun DailyWheelScreen(
     dailyTrackDay: Int = dailyStreakDay.coerceIn(1, 7),
     canClaimDailyGift: Boolean = false,
     streakResetNotice: Boolean = false,
+    // Pass 50: false while the clock-integrity guard fails, so the free-spin
+    // CTA can show the blocked state instead of advertising a spin the
+    // ViewModel will refuse. Ad spins and Instant Spins never consult the
+    // guard, so they stay available below.
+    clockIntegrityOk: Boolean = true,
     onClaimDailyGift: () -> Unit = {},
     instantSpinsUsedToday: Int = 0,
     instantSpinDailyCap: Int = 5,
@@ -93,7 +98,14 @@ fun DailyWheelScreen(
         }
     }
 
-    val isFreeReady = liveRemainingMillis <= 0L
+    // Pass 50: the free spin is ready only when the 24h cooldown has
+    // elapsed AND the clock-integrity guard passes. The screen used to
+    // know only the cooldown, so after a clock change it showed
+    // "FREE DAILY SPIN" for a spin spinFortuneWheel() would always
+    // refuse (Pass 46's banner was the only, repeated, refusal). The
+    // WHEEL tab badge follows this flag too, so it stops advertising a
+    // spin that will not land.
+    val isFreeReady = liveRemainingMillis <= 0L && clockIntegrityOk
     val timerDisplay = remember(liveRemainingMillis) {
         if (liveRemainingMillis <= 0L) {
             "READY"
@@ -333,7 +345,11 @@ fun DailyWheelScreen(
                         }
 
                         Text(
-                            text = if (isFreeReady) "Free spin available now!" else "Next free spin in $timerDisplay",
+                            text = when {
+                                isFreeReady -> "Free spin available now!"
+                                liveRemainingMillis <= 0L && !clockIntegrityOk -> "Daily spin unavailable — device clock changed. Try again later."
+                                else -> "Next free spin in $timerDisplay"
+                            },
                             fontFamily = NunitoFontFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -378,7 +394,10 @@ fun DailyWheelScreen(
                             modifier = Modifier.size(28.dp)
                         )
                         Text(
-                            text = wonSegment.label,
+                            // Pass 50: render the prize from the numbers, like the disc
+                            // and the banner do — wonSegment.label carries emoji
+                            // ("250 🪙") in an otherwise zero-emoji UI.
+                            text = if (wonSegment.gems > 0) "+${wonSegment.gems} Gems" else "+${wonSegment.coins} Coins",
                             fontFamily = Baloo2FontFamily,
                             fontSize = 30.sp,
                             fontWeight = FontWeight.Black,

@@ -170,6 +170,14 @@ data class UiState(
     val dailyTrackDay: Int = 1,
     val dailyTrackCanClaimToday: Boolean = true,
     val dailyTrackResetStreakNotice: Boolean = false,
+    // Pass 50: clock-integrity flag for the Daily Wheel free-spin CTA.
+    // isDailySpinReady() is false when the 24h cooldown is live OR the
+    // clock check fails, but the wheel screen only knew the cooldown —
+    // so after a clock change it advertised "FREE DAILY SPIN" for a spin
+    // the ViewModel would always refuse. Published here from
+    // checkDailyTrackStatus() (init / foreground / surface open), so the
+    // CTA can show the blocked state instead of a dead promise.
+    val clockIntegrityOk: Boolean = true,
     // Pass 32: Presentation & Engagement state (backed by plain unsigned prefs keys)
     val bestWinStreak: Int = 0,
     val dailyMissions: List<DailyMissionState> = emptyList(),
@@ -629,7 +637,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             it.copy(
                 dailyTrackDay = currentDay,
                 dailyTrackCanClaimToday = canClaim,
-                dailyTrackResetStreakNotice = resetNotice
+                dailyTrackResetStreakNotice = resetNotice,
+                // Pass 50: publish the clock-integrity flag with the rest of
+                // the daily state, so the Daily Wheel screen can stop
+                // advertising a free spin the guard will refuse. The check
+                // is cheap and idempotent (advances the anchor only on a
+                // pass, per Pass 49), and this runs on init, foreground
+                // and every surface open — the same refresh points as the
+                // track itself.
+                clockIntegrityOk = repository.isTimeIntegrityValid()
             )
         }
     }
@@ -4783,8 +4799,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // (audit B2) proposed 15 gems + a 5/day cap; that price change
             // was NOT approved by the owner (27 Nov 2026), so only the B2
             // daily-counter bookkeeping is kept: every paid Instant Spin is
-            // counted via the repository (bp_instant_spin_*), but no cap is
-            // enforced and no price changed. Free daily spins and
+            // counted via the repository (bp_instant_spin_*). Pass 50 note:
+            // the 5/day cap IS enforced after all — by the Daily Wheel UI
+            // (added in Hamza's Pass 44; the button disables at 5/5) — the
+            // ViewModel itself still enforces no cap. Free daily spins and
             // rewarded-ad spins (isFreeSpin = true) never touch the counter.
             val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
             val spinsUsedToday = if (repository.getInstantSpinDate() == todayStr) repository.getInstantSpinCountToday() else 0
