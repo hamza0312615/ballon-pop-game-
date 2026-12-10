@@ -2149,8 +2149,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (pendingPreGameRainbow && state.gameState == GameState.PLAYING) {
+            // Pass 51: the gate must match executeColorBombEffect's filter,
+            // which skips MEGA_BOSS — otherwise the pending rainbow is
+            // consumed for a no-op when the boss is the only balloon left.
             val hasTargets = synchronized(balloons) {
-                balloons.any { !it.popped && it.type != BalloonType.BOMB }
+                balloons.any { !it.popped && it.type != BalloonType.BOMB && it.type != BalloonType.MEGA_BOSS }
             }
             if (hasTargets) {
                 pendingPreGameRainbow = false
@@ -3791,7 +3794,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (needsTargets) {
             val hasTargets = synchronized(balloons) {
                 if (booster == InGameBooster.COLOR_BOMB) {
-                    balloons.any { !it.popped && it.type != BalloonType.BOMB }
+                    // Pass 51: exclude MEGA_BOSS, matching
+                    // executeColorBombEffect's filter — the gate used to
+                    // pass with only the boss on screen and the charge
+                    // was burned for a "RAINBOW BURST!" no-op.
+                    balloons.any { !it.popped && it.type != BalloonType.BOMB && it.type != BalloonType.MEGA_BOSS }
                 } else {
                     balloons.any { !it.popped }
                 }
@@ -3867,11 +3874,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                 val bombTargets = mutableListOf<Balloon>()
                 val otherTargets = mutableListOf<Balloon>()
+                // Pass 51: MEGA_BOSS is tap-only — its HP lives in
+                // popBalloon, and applyScoreAndPop below has no HP check,
+                // so a boss drawn into chosenOthers was one-shot (and the
+                // +30 coins / +5 gems defeat reward was skipped). Bombs
+                // still defuse; the boss is simply left standing.
                 synchronized(balloons) {
                     for (b in balloons) {
                         if (!b.popped) {
                             if (b.type == BalloonType.BOMB) bombTargets.add(b)
-                            else otherTargets.add(b)
+                            else if (b.type != BalloonType.MEGA_BOSS) otherTargets.add(b)
                         }
                     }
                 }
@@ -3942,7 +3954,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val hammerScoreBefore = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
-                        if (!b.popped && b.type != BalloonType.BOMB) {
+                        // Pass 51: MEGA_BOSS is tap-only (see THUNDER_STRIKE
+                        // above) — a boss inside the blast radius was
+                        // one-shot by applyScoreAndPop, HP bypassed.
+                        if (!b.popped && b.type != BalloonType.BOMB && b.type != BalloonType.MEGA_BOSS) {
                             val dist = hypot(b.x - cx, b.y - cy)
                             if (dist < 320f) {
                                 b.popped = true
@@ -3991,7 +4006,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val tornadoScoreBefore = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
-                        if (!b.popped && b.type != BalloonType.BOMB) {
+                        // Pass 51: MEGA_BOSS is tap-only (see THUNDER_STRIKE
+                        // above) — the vortex used to one-shot the boss
+                        // whenever it was on screen.
+                        if (!b.popped && b.type != BalloonType.BOMB && b.type != BalloonType.MEGA_BOSS) {
                             b.popped = true
                             applyScoreAndPop(b, comboMultiplier = 5)
                             createParticleBurst(b.x, b.y, Color(0xFF2FA36B), count = 10)
