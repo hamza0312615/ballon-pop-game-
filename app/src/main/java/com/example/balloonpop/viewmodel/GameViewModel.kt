@@ -314,6 +314,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var timerJob: Job? = null
     private var wheelSpinJob: Job? = null
     private var lastPopTime = 0L
+    // Pass 52: when the active gameplay coach appeared, so dismissCoach
+    // can shift lastPopTime forward by the held duration (see below).
+    private var coachShownAtMs = 0L
 
     // Pass 25: pure-bonus balloons are gifts, not obligations — letting one
     // float away must not cost a miss (campaign) or a life (Endless Classic).
@@ -554,11 +557,40 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun tryTriggerCoach(id: String) {
         if (!repository.hasSeenCoach(id) && _uiState.value.activeCoachId == null) {
+            coachShownAtMs = System.currentTimeMillis()
             _uiState.update { it.copy(activeCoachId = id) }
         }
     }
 
+    // Pass 52: a gameplay coach is a full-screen blocking overlay, but
+    // nothing froze the run behind it — the countdown kept ticking and
+    // balloons kept escaping (costing misses/lives) while the player
+    // read a tip like "Don't let too many balloons escape!". The skill
+    // and combo coaches fire mid-action, so the overlay also ate the
+    // 1100ms combo window. Mirror GamePlayScreen's render gate exactly
+    // (PLAYING, not transitioning, not Stage-1 FTUE, no buy dialog) so
+    // the hold only applies while the overlay is actually on screen —
+    // a coach queued behind the buy dialog or the FTUE must not freeze
+    // a run the player can still see and play.
+    fun isGameplayCoachHolding(): Boolean {
+        val st = _uiState.value
+        if (st.activeCoachId !in setOf("miss", "bomb", "colour", "boss", "skill", "combo")) return false
+        if (st.gameState != GameState.PLAYING || st.isTransitioningLevel || st.boosterBuyOpen) return false
+        val stage1FtueShowing = isFtueStage1Active() && st.ftueStep in 0..3
+        return !stage1FtueShowing
+    }
+
     fun dismissCoach(id: String) {
+        // Pass 52: preserve the combo window across the coach hold —
+        // the frame step was frozen, so shift the last-pop timestamp
+        // forward by the held duration instead of letting the combo
+        // expire while the player was reading.
+        if (_uiState.value.activeCoachId == id && coachShownAtMs > 0L) {
+            if (lastPopTime > 0L) {
+                lastPopTime += System.currentTimeMillis() - coachShownAtMs
+            }
+            coachShownAtMs = 0L
+        }
         repository.setSeenCoach(id, true)
         _uiState.update {
             if (it.activeCoachId == id) it.copy(activeCoachId = null) else it
@@ -586,7 +618,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isFtueTimerHeld(): Boolean {
         val st = _uiState.value
-        return isFtueStage1Active() && (st.ftueStep == 0 || st.ftueStep == 1)
+        // Pass 52: step 3 is the blocking FREEZE-orb coach overlay —
+        // hold the countdown for it too (steps 0/1 already held).
+        return isFtueStage1Active() && (st.ftueStep in 0..1 || st.ftueStep == 3)
     }
 
     /**
@@ -946,7 +980,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 boosterBuyOpen = if (leavingGameplay) false else it.boosterBuyOpen
             )
         }
-        if (screen == CurrentScreen.CAMPAIGN_MAP && _uiState.value.completedLevels.isNotEmpty()) {
+        // Pass 52: match MainActivity's mapstars gate (>= 5 stars).
+        // This path fired after the very first completed level (1-3
+        // stars), long before the first Star Chest at 15 stars, while
+        // the coach text promised a claimable chest.
+        if (screen == CurrentScreen.CAMPAIGN_MAP && _uiState.value.completedLevels.values.sum() >= 5) {
             tryTriggerCoach("mapstars")
         } else if (screen == CurrentScreen.HOME) {
             checkHomeCoachMarks()
@@ -1929,7 +1967,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     // the buy dialog is open (same pattern as isAdShowing).
                     // The while condition is unchanged, so the loop survives
                     // the hold and resumes ticking when the dialog closes.
-                    if (_uiState.value.gameState == GameState.PLAYING && !com.example.balloonpop.ads.AdMobManager.isAdShowing && !_uiState.value.boosterBuyOpen && !isFtueTimerHeld()) {
+                    if (_uiState.value.gameState == GameState.PLAYING && !com.example.balloonpop.ads.AdMobManager.isAdShowing && !_uiState.value.boosterBuyOpen && !isFtueTimerHeld() && !isGameplayCoachHolding()) {
                         val current = _uiState.value.timeLeft
                         if (current > 1) {
                             _uiState.update { it.copy(timeLeft = current - 1) }
@@ -1978,7 +2016,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // balloon motion, misses, cooldowns) while the buy dialog is open.
         // Pass 30 (audit U1): showTutorial holds gameplay the same way
         // while the first-run tutorial overlay is up.
-        if (state.gameState != GameState.PLAYING || com.example.balloonpop.ads.AdMobManager.isAdShowing || state.boosterBuyOpen || state.showTutorial) return
+        // Pass 52: a gameplay coach overlay (and the Stage-1 FTUE step-3
+        // FREEZE tip, the one blocking FTUE step) holds the frame step
+        // the same way — balloons must not escape behind a tip the
+        // player is still reading. FTUE steps 0-2 stay non-blocking.
+        if (state.gameState != GameState.PLAYING || com.example.balloonpop.ads.AdMobManager.isAdShowing || state.boosterBuyOpen || state.showTutorial || isGameplayCoachHolding()) return
+        if (isFtueStage1Active() && state.ftueStep == 3) return
 
         val step = dtSeconds * 60f // Normalized to 60fps unit
 

@@ -580,7 +580,7 @@ fun CampaignScreen(
         // 8. One-time CoachMark for Star Chest meter ("mapstars")
         if (activeCoachId == "mapstars" && !showStarRoadDialog && !showZoneOverviewDialog && selectedLevelForDialog == null) {
             CoachMarkOverlay(
-                text = "Tap here to claim Star Chests!",
+                text = "Earn stars to open Star Chests here!",
                 targetRect = starChestBounds,
                 bubbleAtBottom = true,
                 actionLabel = "OPEN CHESTS",
