@@ -23,7 +23,6 @@ import com.example.balloonpop.model.*
 import kotlinx.coroutines.isActive
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.random.Random
 
 private val BOSS_HP_BRUSH = Brush.horizontalGradient(listOf(Color(0xFFB03060), Color(0xFFFFB703)))
 
@@ -66,6 +65,12 @@ fun GameCanvas(
     modifier: Modifier = Modifier
 ) {
     var frameTick by remember { mutableLongStateOf(0L) }
+    // Pass 53: background animation clock. It used to be derived from
+    // System.nanoTime (frameTick % 100s), so clouds/decorations teleported
+    // after every pause (wall clock kept running while the loop was
+    // stopped) and again at each 100-second wrap. Accumulating dt only
+    // while PLAYING keeps the scenery continuous across pauses.
+    var animTimeSec by remember { mutableFloatStateOf(0f) }
 
     // Dedicated VSYNC 60/120 FPS game loop isolated strictly inside the canvas
     LaunchedEffect(gameState) {
@@ -76,6 +81,7 @@ fun GameCanvas(
                     val dt = ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
                     lastNanos = nowNanos
                     onStepFrame(dt)
+                    animTimeSec += dt
                     frameTick = nowNanos
                 }
             }
@@ -114,15 +120,31 @@ fun GameCanvas(
             }
             .pointerInput(Unit) {
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Pass 53: requireUnconsumed (the default) so a tap a
+                    // HUD button / dialog scrim already consumed does not
+                    // ALSO land a hammer strike on the canvas behind it.
+                    val down = awaitFirstDown()
                     onPointerInput(down.position.x, down.position.y, true)
 
                     do {
                         val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull() ?: break
-                        if (change.pressed) {
-                            onPointerInput(change.position.x, change.position.y, false)
-                            change.consume()
+                        // Pass 53: track every finger, not just the first
+                        // change. Previously a second thumb's tap while
+                        // the first finger was still down was ignored,
+                        // and once the first finger lifted the gesture
+                        // went dead (firstOrNull was the lifted finger)
+                        // until every finger left the screen.
+                        for (change in event.changes) {
+                            if (change.pressed) {
+                                if (!change.previousPressed) {
+                                    // A finger that just landed (second thumb,
+                                    // or a re-tap while another finger is held)
+                                    onPointerInput(change.position.x, change.position.y, true)
+                                } else {
+                                    onPointerInput(change.position.x, change.position.y, false)
+                                }
+                                change.consume()
+                            }
                         }
                     } while (event.changes.any { it.pressed })
                 }
@@ -219,7 +241,7 @@ fun GameCanvas(
 
         val w = size.width
         val h = size.height
-        val timeSec = (frameTick % 100_000_000_000L) / 1_000_000_000f
+        val timeSec = animTimeSec
 
         // 1. Draw Zone Environment Gameplay Background
         drawRect(
@@ -1256,7 +1278,7 @@ private fun DrawScope.drawCatBalloon(
     path1.lineTo(x + r * 0.65f, y - r * 1.15f)
     path1.lineTo(x + r * 0.75f, y - r * 0.4f)
     path1.close()
-    drawPath(path1, color = b.color)
+    drawPath(path1, color = b.color.copy(alpha = curAlpha))
 
     // Inner pink ears
     path2.reset()
@@ -1268,13 +1290,13 @@ private fun DrawScope.drawCatBalloon(
     path2.lineTo(x + r * 0.6f, y - r * 1.0f)
     path2.lineTo(x + r * 0.65f, y - r * 0.5f)
     path2.close()
-    drawPath(path2, color = Color(0xFFFF80AB))
+    drawPath(path2, color = Color(0xFFFF80AB).copy(alpha = curAlpha))
 
     // Main Body — Pass 30 (audit P3): cached local-coords brush (see
     // catBodyBrush), drawn under a translate like the round balloon body.
     withTransform({ translate(x, y) }) {
         drawOval(
-            brush = catBodyBrush(b.color, r),
+            brush = catBodyBrush(b.color, curAlpha, r),
             topLeft = Offset(-r * 0.9f, -r * 0.9f),
             size = Size(r * 1.8f, r * 1.8f)
         )
@@ -1282,7 +1304,7 @@ private fun DrawScope.drawCatBalloon(
 
     // Cute Cat Closed Eyes ^.^
     drawArc(
-        color = Color.Black,
+        color = Color.Black.copy(alpha = curAlpha),
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,
@@ -1291,7 +1313,7 @@ private fun DrawScope.drawCatBalloon(
         style = Stroke(width = 3.5f, cap = StrokeCap.Round)
     )
     drawArc(
-        color = Color.Black,
+        color = Color.Black.copy(alpha = curAlpha),
         startAngle = 180f,
         sweepAngle = 180f,
         useCenter = false,
@@ -1301,16 +1323,16 @@ private fun DrawScope.drawCatBalloon(
     )
 
     // Pink triangle nose
-    drawCircle(Color(0xFFFF4081), radius = r * 0.09f, center = Offset(x, y + r * 0.08f))
+    drawCircle(Color(0xFFFF4081).copy(alpha = curAlpha), radius = r * 0.09f, center = Offset(x, y + r * 0.08f))
 
     // Whiskers
-    drawLine(Color.Black, Offset(x - r * 0.35f, y + r * 0.08f), Offset(x - r * 0.75f, y + r * 0.02f), strokeWidth = 2.5f)
-    drawLine(Color.Black, Offset(x - r * 0.35f, y + r * 0.18f), Offset(x - r * 0.72f, y + r * 0.25f), strokeWidth = 2.5f)
-    drawLine(Color.Black, Offset(x + r * 0.35f, y + r * 0.08f), Offset(x + r * 0.75f, y + r * 0.02f), strokeWidth = 2.5f)
-    drawLine(Color.Black, Offset(x + r * 0.35f, y + r * 0.18f), Offset(x + r * 0.72f, y + r * 0.25f), strokeWidth = 2.5f)
+    drawLine(Color.Black.copy(alpha = curAlpha), Offset(x - r * 0.35f, y + r * 0.08f), Offset(x - r * 0.75f, y + r * 0.02f), strokeWidth = 2.5f)
+    drawLine(Color.Black.copy(alpha = curAlpha), Offset(x - r * 0.35f, y + r * 0.18f), Offset(x - r * 0.72f, y + r * 0.25f), strokeWidth = 2.5f)
+    drawLine(Color.Black.copy(alpha = curAlpha), Offset(x + r * 0.35f, y + r * 0.08f), Offset(x + r * 0.75f, y + r * 0.02f), strokeWidth = 2.5f)
+    drawLine(Color.Black.copy(alpha = curAlpha), Offset(x + r * 0.35f, y + r * 0.18f), Offset(x + r * 0.72f, y + r * 0.25f), strokeWidth = 2.5f)
 
     // Knot
-    drawCircle(b.color, radius = r * 0.15f, center = Offset(x, y + r * 0.95f))
+    drawCircle(b.color.copy(alpha = curAlpha), radius = r * 0.15f, center = Offset(x, y + r * 0.95f))
 
     // Pass 31 (review P0-7): shield ring + cue for armoured cats —
     // ring sized to cover the ears (top) and the knot (bottom).
@@ -1354,18 +1376,18 @@ private fun DrawScope.drawStarBalloonLocal(b: Balloon, emojiPaint: Paint, starPa
     drawPath(starPath, color = Color.White.copy(alpha = 0.40f * curAlpha), style = Stroke(width = 2.2f))
 
     // Pass 30 (audit P3): cached local-coords brush (see starBodyBrush).
-    drawPath(starPath, brush = starBodyBrush(r))
-    drawPath(starPath, color = Color(0xFFFFE082), style = Stroke(width = 3f))
+    drawPath(starPath, brush = starBodyBrush(r, curAlpha))
+    drawPath(starPath, color = Color(0xFFFFE082).copy(alpha = curAlpha), style = Stroke(width = 3f))
 
     // Cute smiling face on star
-    drawCircle(Color.Black, radius = r * 0.09f, center = Offset(x - r * 0.2f, y - r * 0.05f))
-    drawCircle(Color.Black, radius = r * 0.09f, center = Offset(x + r * 0.2f, y - r * 0.05f))
-    drawCircle(Color.White, radius = r * 0.03f, center = Offset(x - r * 0.22f, y - r * 0.08f))
-    drawCircle(Color.White, radius = r * 0.03f, center = Offset(x + r * 0.18f, y - r * 0.08f))
+    drawCircle(Color.Black.copy(alpha = curAlpha), radius = r * 0.09f, center = Offset(x - r * 0.2f, y - r * 0.05f))
+    drawCircle(Color.Black.copy(alpha = curAlpha), radius = r * 0.09f, center = Offset(x + r * 0.2f, y - r * 0.05f))
+    drawCircle(Color.White.copy(alpha = curAlpha), radius = r * 0.03f, center = Offset(x - r * 0.22f, y - r * 0.08f))
+    drawCircle(Color.White.copy(alpha = curAlpha), radius = r * 0.03f, center = Offset(x + r * 0.18f, y - r * 0.08f))
 
     // Smile
     drawArc(
-        color = Color.Black,
+        color = Color.Black.copy(alpha = curAlpha),
         startAngle = 10f,
         sweepAngle = 160f,
         useCenter = false,
@@ -1409,16 +1431,16 @@ private fun DrawScope.drawHeartBalloonLocal(b: Balloon, emojiPaint: Paint, heart
     drawPath(heartPath, color = Color.White.copy(alpha = 0.40f * curAlpha), style = Stroke(width = 2.2f))
 
     // Pass 30 (audit P3): cached local-coords brush (see heartBodyBrush).
-    drawPath(heartPath, brush = heartBodyBrush(r))
+    drawPath(heartPath, brush = heartBodyBrush(r, curAlpha))
 
     // Cute Twinkle eyes
-    drawCircle(Color.Black, radius = r * 0.09f, center = Offset(x - r * 0.25f, y - r * 0.1f))
-    drawCircle(Color.Black, radius = r * 0.09f, center = Offset(x + r * 0.25f, y - r * 0.1f))
-    drawCircle(Color.White, radius = r * 0.04f, center = Offset(x - r * 0.28f, y - r * 0.13f))
-    drawCircle(Color.White, radius = r * 0.04f, center = Offset(x + r * 0.22f, y - r * 0.13f))
+    drawCircle(Color.Black.copy(alpha = curAlpha), radius = r * 0.09f, center = Offset(x - r * 0.25f, y - r * 0.1f))
+    drawCircle(Color.Black.copy(alpha = curAlpha), radius = r * 0.09f, center = Offset(x + r * 0.25f, y - r * 0.1f))
+    drawCircle(Color.White.copy(alpha = curAlpha), radius = r * 0.04f, center = Offset(x - r * 0.28f, y - r * 0.13f))
+    drawCircle(Color.White.copy(alpha = curAlpha), radius = r * 0.04f, center = Offset(x + r * 0.22f, y - r * 0.13f))
 
     drawArc(
-        color = Color.Black,
+        color = Color.Black.copy(alpha = curAlpha),
         startAngle = 10f,
         sweepAngle = 160f,
         useCenter = false,
@@ -1784,13 +1806,18 @@ private val catBodyBrushCache = HashMap<Int, Brush>()
 private val starBodyBrushCache = HashMap<Int, Brush>()
 private val heartBodyBrushCache = HashMap<Int, Brush>()
 
-private fun catBodyBrush(color: Color, radius: Float): Brush {
+// Pass 53: cat/star/heart brushes take the balloon alpha too — they
+// used to ignore it, so a Ghost Phantom drawn as a cat (skin faceStyles
+// include CAT_FACE) stayed fully opaque while only its glow shimmered.
+// Alpha is quantized into the cache key like balloonBodyBrush.
+private fun catBodyBrush(color: Color, alpha: Float, radius: Float): Brush {
+    val alphaQ = (alpha * 20f).toInt().coerceIn(0, 20)
     val radiusQ = (radius * 0.5f).toInt()
-    val key = color.hashCode() * 131 + radiusQ
+    val key = (color.hashCode() * 31 + alphaQ) * 131 + radiusQ
     catBodyBrushCache[key]?.let { return it }
     if (catBodyBrushCache.size > 160) catBodyBrushCache.clear()
     val brush = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = 0.4f), color, color.copy(alpha = 0.85f)),
+        colors = listOf(Color.White.copy(alpha = 0.4f * alpha), color.copy(alpha = alpha), color.copy(alpha = 0.85f * alpha)),
         center = Offset(-radius * 0.3f, -radius * 0.4f),
         radius = radius * 1.4f
     )
@@ -1798,28 +1825,32 @@ private fun catBodyBrush(color: Color, radius: Float): Brush {
     return brush
 }
 
-private fun starBodyBrush(radius: Float): Brush {
+private fun starBodyBrush(radius: Float, alpha: Float): Brush {
+    val alphaQ = (alpha * 20f).toInt().coerceIn(0, 20)
     val radiusQ = (radius * 0.5f).toInt()
-    starBodyBrushCache[radiusQ]?.let { return it }
+    val key = alphaQ * 131 + radiusQ
+    starBodyBrushCache[key]?.let { return it }
     if (starBodyBrushCache.size > 64) starBodyBrushCache.clear()
     val brush = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = 0.6f), Color(0xFFFFD700), Color(0xFFFFA000)),
+        colors = listOf(Color.White.copy(alpha = 0.6f * alpha), Color(0xFFFFD700).copy(alpha = alpha), Color(0xFFFFA000).copy(alpha = alpha)),
         center = Offset.Zero,
         radius = radius
     )
-    starBodyBrushCache[radiusQ] = brush
+    starBodyBrushCache[key] = brush
     return brush
 }
 
-private fun heartBodyBrush(radius: Float): Brush {
+private fun heartBodyBrush(radius: Float, alpha: Float): Brush {
+    val alphaQ = (alpha * 20f).toInt().coerceIn(0, 20)
     val radiusQ = (radius * 0.5f).toInt()
-    heartBodyBrushCache[radiusQ]?.let { return it }
+    val key = alphaQ * 131 + radiusQ
+    heartBodyBrushCache[key]?.let { return it }
     if (heartBodyBrushCache.size > 64) heartBodyBrushCache.clear()
     val brush = Brush.radialGradient(
-        colors = listOf(Color.White.copy(alpha = 0.5f), Color(0xFFC93A5E), Color(0xFFC2185B)),
+        colors = listOf(Color.White.copy(alpha = 0.5f * alpha), Color(0xFFC93A5E).copy(alpha = alpha), Color(0xFFC2185B).copy(alpha = alpha)),
         center = Offset(-radius * 0.3f, -radius * 0.3f),
         radius = radius * 1.3f
     )
-    heartBodyBrushCache[radiusQ] = brush
+    heartBodyBrushCache[key] = brush
     return brush
 }
