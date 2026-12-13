@@ -169,7 +169,7 @@ enum class InGameBooster(
     THUNDER_STRIKE("booster_thunder", "Thunder Zap", "⚡", "Zaps all bombs & strikes balloons with electric thunder!"),
     COLOR_BOMB("booster_color_bomb", "Color Bomb", "🌈", "Pops every balloon of the most popular color on screen!"),
     HAMMER_SMASH("booster_hammer", "Lollipop Hammer", "🔨", "Giant hammer shockwave smashes balloons in a huge radius!"),
-    FREEZE_BLIZZARD("booster_freeze", "Ice Freeze", "❄️", "Freezes time & all balloons completely for 6 seconds!"),
+    FREEZE_BLIZZARD("booster_freeze", "Ice Freeze", "❄️", "Slows every balloon right down for 6 seconds!"),
     TORNADO_VORTEX("booster_vortex", "Wind Vortex", "🌀", "Draws all balloons into the center in a huge combo pop!")
 }
 
@@ -1542,16 +1542,23 @@ object GameConstants {
             targetPops = recipe.targetPops,
             // Pass 22: stars are score-based (2★ at targetScore, 3★ at
             // 1.3x — see GameViewModel.stageClear), and a clear on a
-            // lengthened stage earns proportionally more score, so both
-            // branches are rescaled by the recipe's durationScale to keep
-            // the score-per-pop needed for 2★/3★ unchanged. The boss
-            // branch never referenced targetPops before, so without this
-            // it would silently have become far easier as targets grew.
-            targetScore = if (isBossStage) {
-                ((900 + lvl * 220) * recipe.durationScale).roundToInt()
-            } else {
-                (150f * recipe.durationScale).roundToInt() + recipe.targetPops * 18
-            },
+            // lengthened stage earns proportionally more score, so the
+            // flat term is rescaled by the recipe's durationScale to keep
+            // the score-per-pop needed for 2★/3★ unchanged.
+            // Pass 54: the old boss branch, (900 + lvl * 220) * scale,
+            // never referenced targetPops, so the score-per-pop needed
+            // for 2★ on a boss stage grew without bound — 55 at stage
+            // 10, 165 at stage 50, 473 at stage 200 — while a pop earns
+            // at most points x comboMult (comboMult caps at 5) and the
+            // stage ends the moment the pop target is reached, so 2★/3★
+            // were unreachable on every boss stage past the early game
+            // (and the 500/600-star milestones with them). Boss stages
+            // now use the same shape as every other stage with a modest
+            // premium (24/pop vs 18/pop) for their richer special/gold-
+            // rush spawns and the 500-point boss pop: ~26/pop for 2★ at
+            // every boss stage, in line with the 20-23/pop elsewhere.
+            targetScore = (150f * recipe.durationScale).roundToInt() +
+                recipe.targetPops * (if (isBossStage) 24 else 18),
             timeLimit = recipe.timeLimit,
             maxBombs = if (lvl < 4) 0 else if (isBossStage) (lvl / 8).coerceIn(1, 6) else (lvl / 10).coerceIn(1, 8),
             rewardCoins = if (isBossStage) baseCoins + 1000 else baseCoins,
@@ -1593,7 +1600,7 @@ object GameConstants {
         QuestItem("quest_spin_wheel", "Spin the Daily Wheel", 1, 200, 2, QuestCategory.DAILY, "🎡",
             description = "Take one spin on the Daily Wheel — your free daily spin counts."),
         QuestItem("quest_stage_clear_3star", "Clear Any Stage with 3 Stars", 1, 350, 3, QuestCategory.DAILY, "⭐",
-            description = "Finish any campaign stage with a perfect 3-star rating: hit the pop target with misses to spare."),
+            description = "Finish any campaign stage with a perfect 3-star rating: stars come from your score, so chain combos and pop special balloons to push it high."),
         QuestItem("quest_special_pop_10", "Pop 10 Special/Golden Balloons", 10, 300, 3, QuestCategory.DAILY, "🪙",
             description = "Pop 10 special balloons — golden, rainbow, striped and other bonus types all count."),
         // Weekly Hero Challenges
@@ -1606,7 +1613,7 @@ object GameConstants {
         QuestItem("quest_stage_10", "Conquer 10 Campaign Stages", 10, 1200, 15, QuestCategory.WEEKLY, "🏆",
             description = "Clear 10 different campaign stages — that's a whole zone of the Star Road."),
         QuestItem("quest_stars_15", "Collect 15 Campaign Stars", 15, 1500, 20, QuestCategory.WEEKLY, "🌟",
-            description = "Earn 15 stars from campaign stages. Replay cleared stages with fewer misses to upgrade their stars.")
+            description = "Earn 15 stars from campaign stages. Replay cleared stages and beat your old score with bigger combos to upgrade their stars.")
     )
 
     val ACHIEVEMENTS = listOf(
@@ -1628,8 +1635,8 @@ object GameConstants {
         DiamondStorePack("ad_free_reward", "Watch Short Ad", 10, "FREE 🎁", "INSTANT", isAdReward = true),
         DiamondStorePack("coin_convert_pack", "Exchange 500 🪙", 10, "500 🪙", "TRADE"),
         DiamondStorePack("pack_handful", "Pouch of Gems", 30, "$0.99", "POPULAR"),
-        DiamondStorePack("pack_sack", "Bag of Gems", 100, "$2.99", "+20% EXTRA"),
-        DiamondStorePack("pack_chest", "Vault of Gems", 350, "$8.99", "+50% VALUE"),
+        DiamondStorePack("pack_sack", "Bag of Gems", 100, "$2.99", "+10% EXTRA"),
+        DiamondStorePack("pack_chest", "Vault of Gems", 350, "$8.99", "+28% VALUE"),
         DiamondStorePack("pack_vault", "King's Treasury", 1000, "$19.99", "BEST VALUE")
     )
 }
