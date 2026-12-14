@@ -20,15 +20,36 @@ class GameRepository(context: Context) {
         recordTimeAnchorIfAbsent()
     }
 
+    // Pass 55: value + signature must land in ONE editor. Every signed
+    // setter used to write the value with one apply() and the matching
+    // signature with a second apply(); apply() flushes to disk
+    // asynchronously in queued snapshots, so a process kill (or a crash /
+    // battery pull) between the two flushes left an honest save whose
+    // signature no longer matched its values — and the next launch's
+    // verifyAndRepairIntegrity() treated it as tampering, clamping the
+    // player's coins to 1,500 and gems to 50. Signed setters now compute
+    // the signature with their pending value as an override and write
+    // value + signature in a single editor, so every on-disk snapshot is
+    // self-consistent.
+    private fun currentSignature(
+        coinsOverride: Int? = null,
+        gemsOverride: Int? = null,
+        highScoreOverride: Int? = null,
+        popsOverride: Int? = null,
+        starsSumOverride: Int? = null,
+        boostersSumOverride: Int? = null
+    ): String {
+        val coins = coinsOverride ?: prefs.getInt("bp_coins", 150)
+        val gems = gemsOverride ?: prefs.getInt("bp_gems", 10)
+        val highScore = highScoreOverride ?: prefs.getInt("stat_high_score", 0)
+        val pops = popsOverride ?: prefs.getInt("stat_pops", 0)
+        val starsSum = starsSumOverride ?: getCompletedLevels().values.sum()
+        val boostersSum = boostersSumOverride ?: getAllBoosterCounts().values.sum()
+        return SecurityGuard.computeSignature(coins, gems, highScore, pops, starsSum, boostersSum)
+    }
+
     private fun saveIntegritySignature() {
-        val coins = prefs.getInt("bp_coins", 150)
-        val gems = prefs.getInt("bp_gems", 10)
-        val highScore = prefs.getInt("stat_high_score", 0)
-        val pops = prefs.getInt("stat_pops", 0)
-        val starsSum = getCompletedLevels().values.sum()
-        val boostersSum = getAllBoosterCounts().values.sum()
-        val sig = SecurityGuard.computeSignature(coins, gems, highScore, pops, starsSum, boostersSum)
-        prefs.edit().putString("bp_sec_sig", sig).apply()
+        prefs.edit().putString("bp_sec_sig", currentSignature()).apply()
     }
 
     private fun verifyAndRepairIntegrity() {
@@ -48,8 +69,8 @@ class GameRepository(context: Context) {
             prefs.edit()
                 .putInt("bp_coins", safeCoins)
                 .putInt("bp_gems", safeGems)
+                .putString("bp_sec_sig", currentSignature(coinsOverride = safeCoins, gemsOverride = safeGems))
                 .apply()
-            saveIntegritySignature()
         } else if (sig == null) {
             saveIntegritySignature()
         }
@@ -99,8 +120,10 @@ class GameRepository(context: Context) {
 
     fun setCoins(amount: Int) {
         val sanitized = SecurityGuard.sanitizeCoins(amount)
-        prefs.edit().putInt("bp_coins", sanitized).apply()
-        saveIntegritySignature()
+        prefs.edit()
+            .putInt("bp_coins", sanitized)
+            .putString("bp_sec_sig", currentSignature(coinsOverride = sanitized))
+            .apply()
     }
 
     fun getGems(): Int {
@@ -110,8 +133,10 @@ class GameRepository(context: Context) {
 
     fun setGems(amount: Int) {
         val sanitized = SecurityGuard.sanitizeGems(amount)
-        prefs.edit().putInt("bp_gems", sanitized).apply()
-        saveIntegritySignature()
+        prefs.edit()
+            .putInt("bp_gems", sanitized)
+            .putString("bp_sec_sig", currentSignature(gemsOverride = sanitized))
+            .apply()
     }
 
     // Hammers
@@ -215,8 +240,12 @@ class GameRepository(context: Context) {
         val safeStars = SecurityGuard.sanitizeStars(stars)
         val prev = prefs.getInt("bp_lvl_$safeLvl", 0)
         if (safeStars > prev) {
-            prefs.edit().putInt("bp_lvl_$safeLvl", safeStars).apply()
-            saveIntegritySignature()
+            val prevInSum = if (prev > 0) SecurityGuard.sanitizeStars(prev) else 0
+            val newStarsSum = getCompletedLevels().values.sum() - prevInSum + safeStars
+            prefs.edit()
+                .putInt("bp_lvl_$safeLvl", safeStars)
+                .putString("bp_sec_sig", currentSignature(starsSumOverride = newStarsSum))
+                .apply()
         }
     }
 
@@ -306,8 +335,10 @@ class GameRepository(context: Context) {
     fun claimMilestoneChest(level: Int) {
         val current = getClaimedMilestoneChests().map { it.toString() }.toMutableSet()
         current.add(level.toString())
-        prefs.edit().putStringSet("claimed_milestone_chests", current).apply()
-        saveIntegritySignature()
+        prefs.edit()
+            .putStringSet("claimed_milestone_chests", current)
+            .putString("bp_sec_sig", currentSignature())
+            .apply()
     }
 
     // Stats
@@ -331,16 +362,20 @@ class GameRepository(context: Context) {
         if (pendingLifetimePops == 0) return
         val updated = (prefs.getInt("stat_pops", 0) + pendingLifetimePops).coerceAtLeast(0)
         pendingLifetimePops = 0
-        prefs.edit().putInt("stat_pops", updated).apply()
-        saveIntegritySignature()
+        prefs.edit()
+            .putInt("stat_pops", updated)
+            .putString("bp_sec_sig", currentSignature(popsOverride = updated))
+            .apply()
     }
 
     fun getLifetimeHighScore(): Int = SecurityGuard.sanitizeHighScore(prefs.getInt("stat_high_score", 0))
     fun updateLifetimeHighScore(score: Int) {
         val sanitized = SecurityGuard.sanitizeHighScore(score)
         if (sanitized > getLifetimeHighScore()) {
-            prefs.edit().putInt("stat_high_score", sanitized).apply()
-            saveIntegritySignature()
+            prefs.edit()
+                .putInt("stat_high_score", sanitized)
+                .putString("bp_sec_sig", currentSignature(highScoreOverride = sanitized))
+                .apply()
         }
     }
 
@@ -348,9 +383,16 @@ class GameRepository(context: Context) {
     fun updateEndlessHighScore(mode: String, score: Int) {
         val sanitized = SecurityGuard.sanitizeHighScore(score)
         if (sanitized > getEndlessHighScore(mode)) {
-            prefs.edit().putInt("endless_high_score_$mode", sanitized).apply()
-            updateLifetimeHighScore(sanitized)
-            saveIntegritySignature()
+            // One editor for the endless best, the lifetime best (when it
+            // also moves) and the signature — see Pass 55 note above.
+            val editor = prefs.edit().putInt("endless_high_score_$mode", sanitized)
+            if (sanitized > getLifetimeHighScore()) {
+                editor.putInt("stat_high_score", sanitized)
+                editor.putString("bp_sec_sig", currentSignature(highScoreOverride = sanitized))
+            } else {
+                editor.putString("bp_sec_sig", currentSignature())
+            }
+            editor.apply()
         }
     }
 
@@ -399,8 +441,17 @@ class GameRepository(context: Context) {
      * clamping the player's coins to 1,500 and gems to 50.
      */
     fun setBoosterCount(boosterId: String, count: Int) {
-        prefs.edit().putInt("bp_booster_$boosterId", count.coerceAtLeast(0)).apply()
-        saveIntegritySignature()
+        val safeCount = count.coerceAtLeast(0)
+        val counts = getAllBoosterCounts()
+        val newBoostersSum = if (counts.containsKey(boosterId)) {
+            counts.values.sum() - (counts[boosterId] ?: 0) + safeCount
+        } else {
+            counts.values.sum()
+        }
+        prefs.edit()
+            .putInt("bp_booster_$boosterId", safeCount)
+            .putString("bp_sec_sig", currentSignature(boostersSumOverride = newBoostersSum))
+            .apply()
     }
     fun consumeBooster(boosterId: String): Boolean {
         val count = getBoosterCount(boosterId)
@@ -421,8 +472,25 @@ class GameRepository(context: Context) {
     fun purchaseBoosterWithCoins(boosterId: String, coinPrice: Int): Boolean {
         val coins = getCoins()
         if (coins < coinPrice) return false
-        setCoins(coins - coinPrice)
-        addBooster(boosterId, 1)
+        // Pass 55: charge + grant + signature in one editor — the old
+        // setCoins()-then-addBooster() pair could lose the booster (but
+        // keep the charge) if the process died between the two flushes.
+        val newCoins = SecurityGuard.sanitizeCoins(coins - coinPrice)
+        val newCount = getBoosterCount(boosterId) + 1
+        val counts = getAllBoosterCounts()
+        val newBoostersSum = if (counts.containsKey(boosterId)) {
+            counts.values.sum() - (counts[boosterId] ?: 0) + newCount
+        } else {
+            counts.values.sum()
+        }
+        prefs.edit()
+            .putInt("bp_coins", newCoins)
+            .putInt("bp_booster_$boosterId", newCount)
+            .putString(
+                "bp_sec_sig",
+                currentSignature(coinsOverride = newCoins, boostersSumOverride = newBoostersSum)
+            )
+            .apply()
         return true
     }
 
@@ -430,8 +498,24 @@ class GameRepository(context: Context) {
     fun purchaseBoosterWithGems(boosterId: String, gemPrice: Int): Boolean {
         val gems = getGems()
         if (gems < gemPrice) return false
-        setGems(gems - gemPrice)
-        addBooster(boosterId, 1)
+        // Pass 55: same one-editor charge + grant + signature as the
+        // coin twin above.
+        val newGems = SecurityGuard.sanitizeGems(gems - gemPrice)
+        val newCount = getBoosterCount(boosterId) + 1
+        val counts = getAllBoosterCounts()
+        val newBoostersSum = if (counts.containsKey(boosterId)) {
+            counts.values.sum() - (counts[boosterId] ?: 0) + newCount
+        } else {
+            counts.values.sum()
+        }
+        prefs.edit()
+            .putInt("bp_gems", newGems)
+            .putInt("bp_booster_$boosterId", newCount)
+            .putString(
+                "bp_sec_sig",
+                currentSignature(gemsOverride = newGems, boostersSumOverride = newBoostersSum)
+            )
+            .apply()
         return true
     }
 
@@ -640,7 +724,15 @@ class GameRepository(context: Context) {
 
     fun resetAllData() {
         pendingLifetimePops = 0
-        prefs.edit().clear().apply()
-        saveIntegritySignature()
+        // Pass 55: clear + fresh signature in one editor. The signature
+        // is over the post-clear defaults (150 coins, 10 gems, booster
+        // defaults 3+3+3+3+3+0) — prefs still reads pre-clear values
+        // until apply(), so the defaults are spelled out here. The old
+        // clear()-then-sign pair could leave a cleared save carrying the
+        // pre-reset signature if the process died between flushes.
+        prefs.edit()
+            .clear()
+            .putString("bp_sec_sig", SecurityGuard.computeSignature(150, 10, 0, 0, 0, 15))
+            .apply()
     }
 }
