@@ -126,6 +126,53 @@ class GameRepository(context: Context) {
             .apply()
     }
 
+    /**
+     * Pass 56: one-editor claim grant. Every claim flow used to write its
+     * claimed-flag in one apply(), then coins, then gems, then boosters in
+     * separate apply() calls — a process kill between flushes left the
+     * reward marked claimed but never paid (permanently lost: the guard
+     * blocks any re-claim), and the Daily Gift flow had the reverse order
+     * (reward first, claim date after), so a kill there paid twice.
+     * [markClaimed] writes the claim marker into the SAME editor as the
+     * sanitized coin/gem balances, booster grants and the integrity
+     * signature, so every on-disk snapshot is either fully unclaimed or
+     * fully claimed-and-paid. Null balances are left untouched.
+     */
+    fun grantClaimReward(
+        newCoins: Int? = null,
+        newGems: Int? = null,
+        boosterGrants: Map<String, Int> = emptyMap(),
+        markClaimed: SharedPreferences.Editor.() -> Unit
+    ) {
+        val safeCoins = newCoins?.let { SecurityGuard.sanitizeCoins(it) }
+        val safeGems = newGems?.let { SecurityGuard.sanitizeGems(it) }
+        val counts = getAllBoosterCounts()
+        var newBoostersSum = counts.values.sum()
+        val newBoosterCounts = boosterGrants.mapValues { (boosterId, amount) ->
+            val newCount = (getBoosterCount(boosterId) + amount).coerceAtLeast(0)
+            if (counts.containsKey(boosterId)) {
+                newBoostersSum += newCount - (counts[boosterId] ?: 0)
+            }
+            newCount
+        }
+        val editor = prefs.edit()
+        editor.markClaimed()
+        if (safeCoins != null) editor.putInt("bp_coins", safeCoins)
+        if (safeGems != null) editor.putInt("bp_gems", safeGems)
+        newBoosterCounts.forEach { (boosterId, newCount) ->
+            editor.putInt("bp_booster_$boosterId", newCount)
+        }
+        editor.putString(
+            "bp_sec_sig",
+            currentSignature(
+                coinsOverride = safeCoins,
+                gemsOverride = safeGems,
+                boostersSumOverride = newBoostersSum
+            )
+        )
+        editor.apply()
+    }
+
     fun getGems(): Int {
         val raw = prefs.getInt("bp_gems", 10)
         return SecurityGuard.sanitizeGems(raw)

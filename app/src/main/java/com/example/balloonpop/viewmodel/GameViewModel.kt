@@ -492,20 +492,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val mission = _uiState.value.dailyMissions.find { it.slotIndex == slotIndex } ?: return false
         if (!mission.isClaimable) return false
 
-        repository.setMissionClaimed(slotIndex, true)
-
-        var newCoins = _uiState.value.coins
-        var newGems = _uiState.value.gems
-        if (mission.def.rewardCoins > 0) {
-            newCoins += mission.def.rewardCoins
-            repository.setCoins(newCoins)
-        }
-        if (mission.def.rewardGems > 0) {
-            newGems += mission.def.rewardGems
-            repository.setGems(newGems)
-        }
-        if (mission.def.rewardBoosterId != null) {
-            repository.addBooster(mission.def.rewardBoosterId, 1)
+        val newCoins = _uiState.value.coins + mission.def.rewardCoins.coerceAtLeast(0)
+        val newGems = _uiState.value.gems + mission.def.rewardGems.coerceAtLeast(0)
+        // Pass 56: claimed-flag + reward land in ONE editor — the old
+        // flag-first, coins/gems/booster-after sequence permanently ate
+        // the reward if the process died between flushes.
+        repository.grantClaimReward(
+            newCoins = if (mission.def.rewardCoins > 0) newCoins else null,
+            newGems = if (mission.def.rewardGems > 0) newGems else null,
+            boosterGrants = mission.def.rewardBoosterId?.let { mapOf(it to 1) } ?: emptyMap()
+        ) {
+            putBoolean("bp_mission_claimed_$slotIndex", true)
         }
 
         sound.playClaimReward()
@@ -694,67 +691,53 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val todayStr = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
         val currentDay = _uiState.value.dailyTrackDay
 
-        when (currentDay) {
-            1 -> {
-                val newCoins = _uiState.value.coins + 50
-                repository.setCoins(newCoins)
-                _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("Day 1: +50 Coins claimed!")
-            }
-            2 -> {
-                val newCoins = _uiState.value.coins + 100
-                repository.setCoins(newCoins)
-                _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("Day 2: +100 Coins claimed!")
-            }
-            3 -> {
-                repository.addBooster("booster_freeze", 1)
-                _uiState.update { it.copy(boosterCounts = repository.getAllBoosterCounts()) }
-                showBannerMessage("Day 3: +1 Freeze Booster claimed!")
-            }
-            4 -> {
-                val newCoins = _uiState.value.coins + 150
-                repository.setCoins(newCoins)
-                _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("Day 4: +150 Coins claimed!")
-            }
-            5 -> {
-                val newGems = _uiState.value.gems + 10
-                repository.setGems(newGems)
-                _uiState.update { it.copy(gems = newGems) }
-                showBannerMessage("Day 5: +10 Gems claimed!")
-            }
-            6 -> {
-                val newCoins = _uiState.value.coins + 250
-                repository.setCoins(newCoins)
-                _uiState.update { it.copy(coins = newCoins) }
-                showBannerMessage("Day 6: +250 Coins claimed!")
-            }
-            7 -> {
-                val newCoins = _uiState.value.coins + 500
-                val newGems = _uiState.value.gems + 25
-                repository.setCoins(newCoins)
-                repository.setGems(newGems)
-                repository.addBooster("booster_thunder", 1)
-                repository.addBooster("booster_color_bomb", 1)
-                repository.addBooster("booster_hammer", 1)
-                repository.addBooster("booster_freeze", 1)
-                repository.addBooster("booster_vortex", 1)
-                _uiState.update {
-                    it.copy(
-                        coins = newCoins,
-                        gems = newGems,
-                        boosterCounts = repository.getAllBoosterCounts()
-                    )
-                }
-                showBannerMessage("Day 7 Royal Chest: +500 Coins, +25 Gems & 5 Boosters!")
+        // Pass 56: reward + claim date + next day land in ONE editor.
+        // The old order paid the reward first and wrote the claim date
+        // after, so a process kill between flushes let the same day's
+        // gift be claimed again on relaunch (Day 7 paid 500 coins,
+        // 25 gems and 5 boosters twice).
+        val nextDay = if (currentDay < 7) currentDay + 1 else 1
+        var rewardCoins: Int? = null
+        var rewardGems: Int? = null
+        var rewardBoosters: Map<String, Int> = emptyMap()
+        val banner = when (currentDay) {
+            1 -> { rewardCoins = _uiState.value.coins + 50; "Day 1: +50 Coins claimed!" }
+            2 -> { rewardCoins = _uiState.value.coins + 100; "Day 2: +100 Coins claimed!" }
+            3 -> { rewardBoosters = mapOf("booster_freeze" to 1); "Day 3: +1 Freeze Booster claimed!" }
+            4 -> { rewardCoins = _uiState.value.coins + 150; "Day 4: +150 Coins claimed!" }
+            5 -> { rewardGems = _uiState.value.gems + 10; "Day 5: +10 Gems claimed!" }
+            6 -> { rewardCoins = _uiState.value.coins + 250; "Day 6: +250 Coins claimed!" }
+            else -> {
+                rewardCoins = _uiState.value.coins + 500
+                rewardGems = _uiState.value.gems + 25
+                rewardBoosters = mapOf(
+                    "booster_thunder" to 1,
+                    "booster_color_bomb" to 1,
+                    "booster_hammer" to 1,
+                    "booster_freeze" to 1,
+                    "booster_vortex" to 1
+                )
+                "Day 7 Royal Chest: +500 Coins, +25 Gems & 5 Boosters!"
             }
         }
+        repository.grantClaimReward(
+            newCoins = rewardCoins,
+            newGems = rewardGems,
+            boosterGrants = rewardBoosters
+        ) {
+            putString("bp_daily_track_last_claim_date", todayStr)
+            putInt("bp_daily_track_day", nextDay)
+        }
+        _uiState.update {
+            it.copy(
+                coins = rewardCoins ?: it.coins,
+                gems = rewardGems ?: it.gems,
+                boosterCounts = repository.getAllBoosterCounts()
+            )
+        }
+        showBannerMessage(banner)
 
         sound.playRewardClaim()
-        repository.setDailyTrackLastClaimDate(todayStr)
-        val nextDay = if (currentDay < 7) currentDay + 1 else 1
-        repository.setDailyTrackDay(nextDay)
 
         _uiState.update {
             it.copy(
@@ -1339,11 +1322,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val claimed = repository.getClaimedStarMilestones()
         if (claimed.contains(milestone.starsRequired)) return
 
-        repository.claimStarMilestone(milestone.starsRequired)
         val newCoins = _uiState.value.coins + milestone.rewardCoins
         val newGems = _uiState.value.gems + milestone.rewardGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+        // Pass 56: claimed set + coins + gems in one editor (see
+        // grantClaimReward) — no claimed-but-unpaid snapshot.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putStringSet(
+                "bp_claimed_star_milestones",
+                (claimed + milestone.starsRequired).map { it.toString() }.toSet()
+            )
+        }
 
         sound.playClaimReward()
         triggerVibration(60L)
@@ -4979,14 +4967,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val claimed = repository.getClaimedMilestoneChests()
         if (claimed.contains(milestoneLevel)) return
 
-        repository.claimMilestoneChest(milestoneLevel)
         val bonusCoins = 350 + milestoneLevel * 50
         val bonusGems = 5 + (milestoneLevel / 5) * 2
 
         val newCoins = _uiState.value.coins + bonusCoins
         val newGems = _uiState.value.gems + bonusGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+        // Pass 56: claimed set + coins + gems in one editor.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putStringSet(
+                "claimed_milestone_chests",
+                (claimed + milestoneLevel).map { it.toString() }.toSet()
+            )
+        }
 
         sound.playClaimReward()
         _uiState.update {
@@ -5034,11 +5026,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val claimed = repository.getClaimedQuests()
         if (claimed.contains(quest.id)) return
 
-        repository.claimQuest(quest.id)
         val newCoins = _uiState.value.coins + quest.rewardCoins
         val newGems = _uiState.value.gems + quest.rewardGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+        // Pass 56: claimed set + coins + gems in one editor.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putStringSet("claimed_quests", claimed + quest.id)
+        }
 
         sound.playClaimReward()
         _uiState.update {
@@ -5074,11 +5067,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val claimed = repository.getClaimedAchievements()
         if (claimed.contains(achievement.id)) return
 
-        repository.claimAchievement(achievement.id)
         val newCoins = _uiState.value.coins + achievement.rewardCoins
         val newGems = _uiState.value.gems + achievement.rewardGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+        // Pass 56: claimed set + coins + gems in one editor.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putStringSet("claimed_achievements", claimed + achievement.id)
+        }
 
         sound.playClaimReward()
         _uiState.update {
