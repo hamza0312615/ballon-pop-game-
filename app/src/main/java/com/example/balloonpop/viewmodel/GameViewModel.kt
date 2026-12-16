@@ -996,9 +996,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (hammer.currency == CurrencyType.COINS && state.coins >= hammer.cost) {
             val newCoins = state.coins - hammer.cost
-            repository.setCoins(newCoins)
-            repository.unlockHammer(hammer.id)
-            repository.setEquippedHammer(hammer.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_hammers", repository.getUnlockedHammers() + hammer.id)
+                putString("bp_eq_hammer", hammer.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1010,9 +1014,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (hammer.currency == CurrencyType.GEMS && state.gems >= hammer.cost) {
             val newGems = state.gems - hammer.cost
-            repository.setGems(newGems)
-            repository.unlockHammer(hammer.id)
-            repository.setEquippedHammer(hammer.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_hammers", repository.getUnlockedHammers() + hammer.id)
+                putString("bp_eq_hammer", hammer.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1043,9 +1048,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (frame.currency == CurrencyType.COINS && state.coins >= frame.cost) {
             val newCoins = state.coins - frame.cost
-            repository.setCoins(newCoins)
-            repository.unlockFrame(frame.id)
-            repository.setEquippedFrame(frame.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_frames", repository.getUnlockedFrames() + frame.id)
+                putString("bp_eq_frame", frame.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1057,9 +1066,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (frame.currency == CurrencyType.GEMS && state.gems >= frame.cost) {
             val newGems = state.gems - frame.cost
-            repository.setGems(newGems)
-            repository.unlockFrame(frame.id)
-            repository.setEquippedFrame(frame.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_frames", repository.getUnlockedFrames() + frame.id)
+                putString("bp_eq_frame", frame.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1082,8 +1092,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             if (state.coins >= 500) {
                 val newCoins = state.coins - 500
                 val newGems = state.gems + pack.diamondsAmount
-                repository.setCoins(newCoins)
-                repository.setGems(newGems)
+                // Pass 57: both legs of the conversion in one editor —
+                // a kill between flushes took the 500 coins and never
+                // paid the gems.
+                repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {}
                 sound.playCoin()
                 _uiState.update {
                     it.copy(
@@ -1112,10 +1124,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             val todayStr = todayDateString()
             val newUsedCount = rewardedCoinsUsedToday() + 1
-            repository.setRewardedCoinsUsage(newUsedCount, todayStr)
-            repository.incrementShopAdCoinsUsedToday(todayStr)
             val newGems = state.gems + pack.diamondsAmount
-            repository.setGems(newGems)
+            // Pass 57: cap counters + gem grant in one editor — a kill
+            // between flushes burned one of the 5 daily ad slots and
+            // never paid the gems.
+            val nextShopAdCount = repository.getShopAdCoinsUsedToday(todayStr) + 1
+            repository.grantClaimReward(newGems = newGems) {
+                putInt("bp_rewarded_coins_count", newUsedCount.coerceAtLeast(0))
+                putString("bp_rewarded_coins_date", todayStr)
+                putString("bp_shop_ad_coins_date", todayStr)
+                putInt("bp_shop_ad_coins_count", nextShopAdCount)
+            }
             sound.playStageClear()
             triggerVibration(40L)
             _uiState.update {
@@ -1189,13 +1208,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         val todayStr = todayDateString()
         val newUsedCount = rewardedCoinsUsedToday() + 1
-        repository.setRewardedCoinsUsage(newUsedCount, todayStr)
-        repository.incrementShopAdCoinsUsedToday(todayStr)
         val state = _uiState.value
         val newCoins = state.coins + coins
         val newGems = state.gems + gems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+        // Pass 57: cap counters + coin/gem grant in one editor (same
+        // burned-slot / half-paid kill window as the ad pack above).
+        val nextShopAdCount = repository.getShopAdCoinsUsedToday(todayStr) + 1
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putInt("bp_rewarded_coins_count", newUsedCount.coerceAtLeast(0))
+            putString("bp_rewarded_coins_date", todayStr)
+            putString("bp_shop_ad_coins_date", todayStr)
+            putInt("bp_shop_ad_coins_count", nextShopAdCount)
+        }
         sound.playStageClear()
         triggerVibration(50L)
         val msg = if (gems > 0) "Ad Reward Claimed: +$coins Coins & +$gems Gems!" else "Ad Reward Claimed: +$coins Coins!"
@@ -1224,9 +1248,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (blade.currency == CurrencyType.COINS && state.coins >= blade.cost) {
             val newCoins = state.coins - blade.cost
-            repository.setCoins(newCoins)
-            repository.unlockBlade(blade.id)
-            repository.setEquippedBlade(blade.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_blades", repository.getUnlockedBlades() + blade.id)
+                putString("bp_eq_blade", blade.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1237,9 +1265,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (blade.currency == CurrencyType.GEMS && state.gems >= blade.cost) {
             val newGems = state.gems - blade.cost
-            repository.setGems(newGems)
-            repository.unlockBlade(blade.id)
-            repository.setEquippedBlade(blade.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_blades", repository.getUnlockedBlades() + blade.id)
+                putString("bp_eq_blade", blade.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1278,9 +1307,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (flame.currency == CurrencyType.COINS && state.coins >= flame.cost) {
             val newCoins = state.coins - flame.cost
-            repository.setCoins(newCoins)
-            repository.unlockFlame(flame.id)
-            repository.setEquippedFlame(flame.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_flames", repository.getUnlockedFlames() + flame.id)
+                putString("bp_eq_flame", flame.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1292,9 +1325,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (flame.currency == CurrencyType.GEMS && state.gems >= flame.cost) {
             val newGems = state.gems - flame.cost
-            repository.setGems(newGems)
-            repository.unlockFlame(flame.id)
-            repository.setEquippedFlame(flame.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_flames", repository.getUnlockedFlames() + flame.id)
+                putString("bp_eq_flame", flame.id)
+            }
             sound.playPurchaseSuccess()
             _uiState.update {
                 it.copy(
@@ -1358,9 +1392,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (theme.currency == CurrencyType.COINS && state.coins >= theme.cost) {
             val newCoins = state.coins - theme.cost
-            repository.setCoins(newCoins)
-            repository.unlockTheme(theme.id)
-            repository.setEquippedTheme(theme.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_themes", repository.getUnlockedThemes() + theme.id)
+                putString("bp_eq_theme", theme.id)
+            }
             sound.playCoin()
             _uiState.update {
                 it.copy(
@@ -1373,9 +1411,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // Pass 5 (audit §6): the GEMS branch was missing — gem-priced
             // themes could never be bought. Mirrors the COINS branch.
             val newGems = state.gems - theme.cost
-            repository.setGems(newGems)
-            repository.unlockTheme(theme.id)
-            repository.setEquippedTheme(theme.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_themes", repository.getUnlockedThemes() + theme.id)
+                putString("bp_eq_theme", theme.id)
+            }
             sound.playCoin()
             _uiState.update {
                 it.copy(
@@ -4740,10 +4779,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val newCoins = currentCoins - skill.unlockCostCoins
         val newGems = currentGems - skill.unlockCostGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
-        repository.unlockSkill(skill.id)
-        repository.setEquippedSkill(skill.id)
+        // Pass 57: charge + unlock + equip in one editor.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putStringSet("bp_skills", repository.getUnlockedSkills() + skill.id)
+            putString("bp_eq_skill", skill.id)
+        }
 
         sound.playStageClear()
         _uiState.update {
@@ -4774,9 +4814,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val newGems = _uiState.value.gems - costGems
         val newLvl = currentLvl + 1
 
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
-        repository.setSkillLevel(skill.id, newLvl)
+        // Pass 57: charge + new level in one editor.
+        repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+            putInt("bp_skill_lvl_${skill.id}", newLvl.coerceIn(1, 10))
+        }
 
         val updatedLevels = GameConstants.AVAILABLE_SKILLS.associate { it.id to repository.getSkillLevel(it.id) }
 
@@ -4858,13 +4899,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // Instant spin cost: 50 coins or 3 gems
             if (_uiState.value.coins >= 50) {
                 val newCoins = _uiState.value.coins - 50
-                repository.setCoins(newCoins)
-                repository.setInstantSpinUsage(spinsUsedToday + 1, todayStr)
+                // Pass 57: charge + daily counter in one editor.
+                repository.grantClaimReward(newCoins = newCoins) {
+                    putInt("bp_instant_spin_count", (spinsUsedToday + 1).coerceAtLeast(0))
+                    putString("bp_instant_spin_date", todayStr)
+                }
                 _uiState.update { it.copy(coins = newCoins) }
             } else if (_uiState.value.gems >= 3) {
                 val newGems = _uiState.value.gems - 3
-                repository.setGems(newGems)
-                repository.setInstantSpinUsage(spinsUsedToday + 1, todayStr)
+                repository.grantClaimReward(newGems = newGems) {
+                    putInt("bp_instant_spin_count", (spinsUsedToday + 1).coerceAtLeast(0))
+                    putString("bp_instant_spin_date", todayStr)
+                }
                 _uiState.update { it.copy(gems = newGems) }
             } else {
                 _uiState.update { it.copy(bannerMessage = "Not enough coins or diamonds for Instant Spin!") }
@@ -4922,17 +4968,29 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // by 24h. Ad spins now bypass the cooldown ONLY. The state
             // copy below reads both values back from the repository, so
             // leaving them untouched flows through unchanged.
-            if (isFreeSpin && !bypassCooldown) {
-                repository.setLastDailySpinTimestamp(now)
+            val isFreeDailySpin = isFreeSpin && !bypassCooldown
+            if (isFreeDailySpin) {
                 streakDay = if (streakDay >= 7) 1 else streakDay + 1
-                repository.setDailyStreakDay(streakDay)
             }
 
             val newCoins = _uiState.value.coins + won.coins
             val newGems = _uiState.value.gems + won.gems
-            repository.setCoins(newCoins)
-            repository.setGems(newGems)
-            repository.incrementWheelSpins()
+            // Pass 57: prize + spin count (+ free-spin timestamp/streak)
+            // in one editor — separate flushes could pay half the prize,
+            // or pay it and leave the free spin still available to farm.
+            val nextWheelSpins = repository.getWheelSpins() + 1
+            repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {
+                putInt("stat_wheel_spins", nextWheelSpins)
+                if (isFreeDailySpin) {
+                    putLong("last_daily_spin_ts", now)
+                    putInt("daily_streak_day", streakDay.coerceIn(1, 7))
+                }
+            }
+            if (isFreeDailySpin) {
+                // Pass 49 anchor advance (was inside
+                // setLastDailySpinTimestamp): only a sane clock moves it.
+                repository.isTimeIntegrityValid()
+            }
             recordDailyMissionProgress("wheel1", setAtLeast = 1)
 
             sound.playStageClear()
@@ -5105,9 +5163,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (skin.currency == CurrencyType.COINS && state.coins >= skin.cost) {
             val newCoins = state.coins - skin.cost
-            repository.setCoins(newCoins)
-            repository.unlockBalloonSkin(skin.id)
-            repository.setEquippedBalloonSkin(skin.id)
+            // Pass 57: charge + unlock + equip in ONE editor (see
+            // grantClaimReward) — separate flushes meant a kill after
+            // the charge took the payment and never gave the item.
+            repository.grantClaimReward(newCoins = newCoins) {
+                putStringSet("bp_balloon_skins", repository.getUnlockedBalloonSkins() + skin.id)
+                putString("bp_eq_balloon_skin", skin.id)
+            }
             sound.playCoin()
             _uiState.update {
                 it.copy(
@@ -5118,9 +5180,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else if (skin.currency == CurrencyType.GEMS && state.gems >= skin.cost) {
             val newGems = state.gems - skin.cost
-            repository.setGems(newGems)
-            repository.unlockBalloonSkin(skin.id)
-            repository.setEquippedBalloonSkin(skin.id)
+            repository.grantClaimReward(newGems = newGems) {
+                putStringSet("bp_balloon_skins", repository.getUnlockedBalloonSkins() + skin.id)
+                putString("bp_eq_balloon_skin", skin.id)
+            }
             sound.playCoin()
             _uiState.update {
                 it.copy(
