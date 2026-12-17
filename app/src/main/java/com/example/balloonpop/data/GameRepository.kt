@@ -296,6 +296,128 @@ class GameRepository(context: Context) {
         }
     }
 
+    /**
+     * Pass 58: one-editor stage-clear commit. stageClear() used to write
+     * fail-count reset, assist clear, max combo, win streak, high score,
+     * level stars, coins and gems in eight separate apply() flushes. A
+     * process kill after the stars landed but before the coins did left
+     * the stage marked cleared (so any re-clear paid only the 25% replay
+     * taper) with the full first-clear reward never paid — permanently
+     * lost, the same claimed-but-unpaid class as Pass 56. A kill after
+     * the streak but before the stars double-counted the streak on the
+     * re-clear. Everything stage-end now lands in ONE editor with the
+     * integrity signature computed from the pending values, so every
+     * on-disk snapshot is either not-cleared or cleared-and-paid.
+     * Returns the new win streak.
+     */
+    fun commitStageClear(
+        level: Int,
+        stars: Int,
+        score: Int,
+        maxCombo: Int,
+        newCoins: Int,
+        newGems: Int
+    ): Int {
+        val safeLvl = SecurityGuard.sanitizeLevel(level)
+        val safeStars = SecurityGuard.sanitizeStars(stars)
+        val prevStars = prefs.getInt("bp_lvl_$safeLvl", 0)
+        val prevInSum = if (prevStars > 0) SecurityGuard.sanitizeStars(prevStars) else 0
+        val keptStars = maxOf(prevStars, safeStars)
+        val newStarsSum = getCompletedLevels().values.sum() - prevInSum +
+            (if (keptStars > 0) SecurityGuard.sanitizeStars(keptStars) else 0)
+        val safeCoins = SecurityGuard.sanitizeCoins(newCoins)
+        val safeGems = SecurityGuard.sanitizeGems(newGems)
+        val newHighScore = maxOf(getLifetimeHighScore(), SecurityGuard.sanitizeHighScore(score))
+        val newPops = (prefs.getInt("stat_pops", 0) + pendingLifetimePops).coerceAtLeast(0)
+        pendingLifetimePops = 0
+        val newWinStreak = getWinStreak() + 1
+        val editor = prefs.edit()
+            .putInt("bp_fail_count_$safeLvl", 0)
+            .putBoolean("bp_assist_pending_$safeLvl", false)
+            .putInt("bp_win_streak", newWinStreak)
+            .putInt("stat_high_score", newHighScore)
+            .putInt("stat_pops", newPops)
+            .putInt("bp_coins", safeCoins)
+            .putInt("bp_gems", safeGems)
+        if (newWinStreak > getBestWinStreak()) {
+            editor.putInt("bp_best_win_streak", newWinStreak)
+        }
+        if (maxCombo > getLifetimeMaxCombo()) {
+            editor.putInt("stat_max_combo", maxCombo)
+        }
+        if (keptStars > 0) {
+            editor.putInt("bp_lvl_$safeLvl", keptStars)
+        }
+        if (safeLvl == 1 && !hasCompletedTutorial()) {
+            editor.putBoolean("has_completed_tutorial", true)
+            editor.putInt("bp_ftue_step", 3)
+        }
+        editor.putString(
+            "bp_sec_sig",
+            currentSignature(
+                coinsOverride = safeCoins,
+                gemsOverride = safeGems,
+                highScoreOverride = newHighScore,
+                popsOverride = newPops,
+                starsSumOverride = newStarsSum
+            )
+        )
+        editor.apply()
+        return newWinStreak
+    }
+
+    /**
+     * Pass 58: one-editor campaign stage-fail commit — the mirror of
+     * [commitStageClear]. gameOver() wrote win-streak reset, fail count,
+     * assist-pending and consolation coins in separate flushes: a kill
+     * after the fail count landed but before the assist/coins did counted
+     * the fail while silently eating the kindness assist and the 10-coin
+     * consolation. [countFail] is false for a post-revive game over (same
+     * attempt, no double-count); [newCoins] is null when the consolation
+     * was already paid. Returns whether an assist is now pending.
+     */
+    fun commitStageFail(
+        level: Int,
+        countFail: Boolean,
+        score: Int,
+        maxCombo: Int,
+        newCoins: Int?
+    ): Boolean {
+        val safeLvl = SecurityGuard.sanitizeLevel(level)
+        val fails = if (countFail) getStageFailCount(safeLvl) + 1 else getStageFailCount(safeLvl)
+        val assistPending = isAssistPending(safeLvl) || (countFail && fails >= 2)
+        val safeCoins = newCoins?.let { SecurityGuard.sanitizeCoins(it) }
+        val newHighScore = maxOf(getLifetimeHighScore(), SecurityGuard.sanitizeHighScore(score))
+        val newPops = (prefs.getInt("stat_pops", 0) + pendingLifetimePops).coerceAtLeast(0)
+        pendingLifetimePops = 0
+        val editor = prefs.edit()
+            .putInt("bp_win_streak", 0)
+            .putInt("stat_high_score", newHighScore)
+            .putInt("stat_pops", newPops)
+        if (countFail) {
+            editor.putInt("bp_fail_count_$safeLvl", fails)
+            if (assistPending) {
+                editor.putBoolean("bp_assist_pending_$safeLvl", true)
+            }
+        }
+        if (maxCombo > getLifetimeMaxCombo()) {
+            editor.putInt("stat_max_combo", maxCombo)
+        }
+        if (safeCoins != null) {
+            editor.putInt("bp_coins", safeCoins)
+        }
+        editor.putString(
+            "bp_sec_sig",
+            currentSignature(
+                coinsOverride = safeCoins,
+                highScoreOverride = newHighScore,
+                popsOverride = newPops
+            )
+        )
+        editor.apply()
+        return assistPending
+    }
+
     // Star Milestones Track (Star Road)
     fun getClaimedStarMilestones(): Set<Int> {
         val strings = prefs.getStringSet("bp_claimed_star_milestones", emptySet()) ?: emptySet()

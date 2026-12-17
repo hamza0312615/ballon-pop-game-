@@ -4188,29 +4188,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // rewards for a custom run and even wrote stage-1 stars.)
         if (_uiState.value.currentLevel <= 0) return
 
-        // Pass 30 (audit P4): stage end — flush buffered lifetime pops.
-        repository.flushLifetimePops()
-
         timerJob?.cancel()
 
         val lvl = GameConstants.CAMPAIGN_LEVELS.getOrNull(_uiState.value.currentLevel - 1)
             ?: GameConstants.CAMPAIGN_LEVELS.first()
-
-        // Pass 8: a campaign win clears this stage's consecutive-fail count
-        // (the kindness assist re-arms from zero) and extends the persisted
-        // win streak that fuels the next stage's +5s.
-        repository.setStageFailCount(lvl.level, 0)
-        repository.setAssistPending(lvl.level, false)
-        repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
-        val newWinStreak = repository.getWinStreak() + 1
-        repository.setWinStreak(newWinStreak)
 
         val currentScore = _uiState.value.score
         // Pass 5 (audit L10): the old score floor
         // (maxOf(score, poppedCount * 35 + level * 25)) is removed — score
         // and stars now reflect actual play, not a guaranteed minimum.
         val finalScore = currentScore
-        repository.updateLifetimeHighScore(finalScore)
 
         val isHighScore = _uiState.value.isNewHighScoreAchieved || (finalScore > sessionBaselineHighScore && sessionBaselineHighScore > 0)
         if (isHighScore) {
@@ -4225,8 +4212,6 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             else -> 1
         }
 
-        repository.setLevelStars(lvl.level, stars)
-
         // Pass 5 (audit L10): replay taper — the FIRST clear pays the full
         // stage reward; replays of an already-cleared stage pay 25%, so
         // re-running stage 1 is no longer the game's best economy.
@@ -4239,8 +4224,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val newCoins = _uiState.value.coins + paidCoins
         val newGems = _uiState.value.gems + paidGems
-        repository.setCoins(newCoins)
-        repository.setGems(newGems)
+
+        // Pass 58: stars + reward + streak + fail/assist reset + high
+        // score/max combo + buffered lifetime pops land in ONE editor
+        // (commitStageClear). Separate flushes meant a process kill after
+        // the stars but before the coins marked the stage cleared — so a
+        // re-clear paid only the 25% replay taper — with the full
+        // first-clear reward never paid.
+        val newWinStreak = repository.commitStageClear(
+            level = lvl.level,
+            stars = stars,
+            score = finalScore,
+            maxCombo = _uiState.value.maxCombo,
+            newCoins = newCoins,
+            newGems = newGems
+        )
 
         val wasFirstLevelCompleted = _uiState.value.completedLevels.isEmpty()
         val updatedCompletedLevels = repository.getCompletedLevels()
@@ -4327,53 +4325,56 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // GAMEOVER at the end of this function, so repeats return here.
         if (_uiState.value.gameState != GameState.PLAYING) return
 
-        // Pass 30 (audit P4): stage end — flush buffered lifetime pops.
-        repository.flushLifetimePops()
-
         timerJob?.cancel()
         triggerVibration(80L)
 
-        val currentScore = _uiState.value.score
-        repository.updateLifetimeHighScore(currentScore)
-        // Pass 5 (audit L4): only genuine endless modes record an endless
-        // best — the old code also wrote a junk "CAMPAIGN" entry on every
-        // campaign fail. And the fail consolation coins (max(5, score/20))
-        // are gone: failing a stage pays nothing; coins come from clears.
-        if (_uiState.value.gameMode != GameMode.CAMPAIGN) {
-            repository.updateEndlessHighScore(_uiState.value.gameMode.name, currentScore)
-            recordDailyMissionProgress("endless1", setAtLeast = 1)
-        } else {
-            refreshDailyMissions()
-        }
-        repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
-
-        // Pass 8: campaign fail bookkeeping. ANY campaign fail breaks the
-        // win streak. Consecutive fails on this stage feed the kindness
-        // assist: at 3, a pending assist is set for the stage (consumed at
-        // its next start — see applyCampaignStartBonuses) and the fail
-        // dialog shows the unlock line. A revived attempt is the SAME
-        // attempt, so a post-revive game over doesn't double-count.
         val failState = _uiState.value
+        val currentScore = failState.score
         val isCampaignStageFail = failState.gameMode == GameMode.CAMPAIGN && failState.currentLevel > 0
         var consolationCoins = 0
         var updatedCoins = failState.coins
+        var assistNowPending = false
         if (isCampaignStageFail) {
-            repository.setWinStreak(0)
-            if (stageReviveUsesCount == 0) {
-                val fails = repository.getStageFailCount(failState.currentLevel) + 1
-                repository.setStageFailCount(failState.currentLevel, fails)
-                if (fails >= 2) {
-                    repository.setAssistPending(failState.currentLevel, true)
-                }
-            }
+            // Pass 8: campaign fail bookkeeping. ANY campaign fail breaks
+            // the win streak. Consecutive fails on this stage feed the
+            // kindness assist (pending from the 2nd consecutive fail,
+            // consumed at its next start — see applyCampaignStartBonuses)
+            // and the fail dialog shows the unlock line. A revived attempt
+            // is the SAME attempt, so a post-revive game over doesn't
+            // double-count.
+            // Pass 58: streak reset + fail count + assist + consolation
+            // coins + high score/max combo + buffered lifetime pops land
+            // in ONE editor (commitStageFail). Separate flushes meant a
+            // kill after the fail count counted the fail while eating the
+            // assist and the consolation.
             if (!stageConsolationPaid) {
                 stageConsolationPaid = true
                 consolationCoins = 10
                 updatedCoins = failState.coins + consolationCoins
-                repository.setCoins(updatedCoins)
             }
+            assistNowPending = repository.commitStageFail(
+                level = failState.currentLevel,
+                countFail = stageReviveUsesCount == 0,
+                score = currentScore,
+                maxCombo = failState.maxCombo,
+                newCoins = if (consolationCoins > 0) updatedCoins else null
+            )
+            refreshDailyMissions()
+        } else {
+            // Pass 30 (audit P4): stage end — flush buffered lifetime pops.
+            repository.flushLifetimePops()
+            repository.updateLifetimeHighScore(currentScore)
+            // Pass 5 (audit L4): only genuine endless modes record an
+            // endless best — the old code also wrote a junk "CAMPAIGN"
+            // entry on every campaign fail.
+            if (failState.gameMode != GameMode.CAMPAIGN) {
+                repository.updateEndlessHighScore(failState.gameMode.name, currentScore)
+                recordDailyMissionProgress("endless1", setAtLeast = 1)
+            } else {
+                refreshDailyMissions()
+            }
+            repository.updateLifetimeMaxCombo(failState.maxCombo)
         }
-        val assistNowPending = isCampaignStageFail && repository.isAssistPending(failState.currentLevel)
 
         _uiState.update {
             it.copy(
