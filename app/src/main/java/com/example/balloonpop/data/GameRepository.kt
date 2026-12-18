@@ -418,6 +418,52 @@ class GameRepository(context: Context) {
         return assistPending
     }
 
+    /**
+     * Pass 59: one-editor run-end commit for endless/custom runs — the
+     * non-campaign mirror of [commitStageClear]/[commitStageFail].
+     * customChallengeClear(), the non-campaign gameOver() branch and
+     * finishEndlessRun() each wrote buffered lifetime pops, lifetime
+     * high score, endless best and max combo in separate apply()
+     * flushes (each with its own signature): a process kill mid-sequence
+     * kept whichever stats had landed and silently dropped the rest, so
+     * a record endless run could keep its pops but lose its best.
+     * [endlessMode] is null for custom runs (no endless best);
+     * [updateLifetimeHigh] is false only for a finishEndlessRun that
+     * must not save the best. Everything lands in ONE editor with the
+     * signature computed from the pending values.
+     */
+    fun commitRunEnd(
+        endlessMode: String?,
+        score: Int,
+        maxCombo: Int,
+        updateLifetimeHigh: Boolean = true
+    ) {
+        val sanitized = SecurityGuard.sanitizeHighScore(score)
+        val newHighScore = if (updateLifetimeHigh) {
+            maxOf(getLifetimeHighScore(), sanitized)
+        } else {
+            getLifetimeHighScore()
+        }
+        val newPops = (prefs.getInt("stat_pops", 0) + pendingLifetimePops).coerceAtLeast(0)
+        pendingLifetimePops = 0
+        val editor = prefs.edit()
+            .putInt("stat_pops", newPops)
+        if (updateLifetimeHigh) {
+            editor.putInt("stat_high_score", newHighScore)
+        }
+        if (endlessMode != null && sanitized > getEndlessHighScore(endlessMode)) {
+            editor.putInt("endless_high_score_$endlessMode", sanitized)
+        }
+        if (maxCombo > getLifetimeMaxCombo()) {
+            editor.putInt("stat_max_combo", maxCombo)
+        }
+        editor.putString(
+            "bp_sec_sig",
+            currentSignature(highScoreOverride = newHighScore, popsOverride = newPops)
+        )
+        editor.apply()
+    }
+
     // Star Milestones Track (Star Road)
     fun getClaimedStarMilestones(): Set<Int> {
         val strings = prefs.getStringSet("bp_claimed_star_milestones", emptySet()) ?: emptySet()

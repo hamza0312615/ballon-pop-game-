@@ -4281,12 +4281,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (_uiState.value.gameState != GameState.PLAYING) return
         if (_uiState.value.gameMode != GameMode.CAMPAIGN || _uiState.value.currentLevel != 0) return
 
-        repository.flushLifetimePops()
         timerJob?.cancel()
 
         val finalScore = _uiState.value.score
-        repository.updateLifetimeHighScore(finalScore)
-        repository.updateLifetimeMaxCombo(_uiState.value.maxCombo)
+        // Pass 59: pops + lifetime high + max combo in ONE editor
+        // (commitRunEnd) instead of three separate flushes.
+        repository.commitRunEnd(
+            endlessMode = null,
+            score = finalScore,
+            maxCombo = _uiState.value.maxCombo
+        )
 
         val isHighScore = _uiState.value.isNewHighScoreAchieved ||
             (finalScore > sessionBaselineHighScore && sessionBaselineHighScore > 0)
@@ -4361,19 +4365,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             )
             refreshDailyMissions()
         } else {
-            // Pass 30 (audit P4): stage end — flush buffered lifetime pops.
-            repository.flushLifetimePops()
-            repository.updateLifetimeHighScore(currentScore)
+            // Pass 59: buffered pops + lifetime high + endless best +
+            // max combo land in ONE editor (commitRunEnd) instead of
+            // four separate flushes a kill could split.
             // Pass 5 (audit L4): only genuine endless modes record an
             // endless best — the old code also wrote a junk "CAMPAIGN"
             // entry on every campaign fail.
+            repository.commitRunEnd(
+                endlessMode = if (failState.gameMode != GameMode.CAMPAIGN) failState.gameMode.name else null,
+                score = currentScore,
+                maxCombo = failState.maxCombo
+            )
             if (failState.gameMode != GameMode.CAMPAIGN) {
-                repository.updateEndlessHighScore(failState.gameMode.name, currentScore)
                 recordDailyMissionProgress("endless1", setAtLeast = 1)
             } else {
                 refreshDailyMissions()
             }
-            repository.updateLifetimeMaxCombo(failState.maxCombo)
         }
 
         _uiState.update {
@@ -4400,13 +4407,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun finishEndlessRun(saveBest: Boolean = true) {
         val state = _uiState.value
         if (state.gameMode == GameMode.CAMPAIGN) return
-        repository.flushLifetimePops()
+        // Pass 59: terminal-state guard, matching stageClear/gameOver.
+        // This had none, so a Finish tap (or navigation) after a natural
+        // game over re-ran the whole finish: it overwrote the real
+        // game-over reason with MANUAL_QUIT and re-recorded the endless
+        // mission for a run that had already ended. A live run is
+        // PLAYING or PAUSED (pause-menu quit); anything else is done.
+        if (state.gameState != GameState.PLAYING && state.gameState != GameState.PAUSED) return
         timerJob?.cancel()
-        if (saveBest && state.score > 0) {
-            repository.updateEndlessHighScore(state.gameMode.name, state.score)
-        }
+        // Pass 59: pops + bests + max combo in ONE editor. saveBest=false
+        // keeps the old semantics exactly: no endless best, no lifetime
+        // high — only buffered pops and max combo land.
+        repository.commitRunEnd(
+            endlessMode = if (saveBest && state.score > 0) state.gameMode.name else null,
+            score = state.score,
+            maxCombo = state.maxCombo,
+            updateLifetimeHigh = saveBest && state.score > 0
+        )
         recordDailyMissionProgress("endless1", setAtLeast = 1)
-        repository.updateLifetimeMaxCombo(state.maxCombo)
         _uiState.update {
             it.copy(
                 gameState = GameState.GAMEOVER,
