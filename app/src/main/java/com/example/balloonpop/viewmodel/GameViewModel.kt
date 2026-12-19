@@ -1493,7 +1493,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val cx = canvasWidth / 2f
         val cy = canvasHeight * 0.42f
         if (applyFreeze) {
-            freezeTimeRemaining = 6.0f
+            // Pass 60: never shorten a longer freeze already running
+            // (e.g. a levelled TIME_FREEZE skill) — paid charges were
+            // cutting 10.5s of freeze down to 6s.
+            freezeTimeRemaining = maxOf(freezeTimeRemaining, 6.0f)
             sound.playFreeze()
             createShockwave(cx, cy, Color(0xFF4A90C4), maxRadius = 280f)
             addFloatingText(cx, cy, "❄️ FREEZE ACTIVE!", Color(0xFF38BDF8))
@@ -3408,14 +3411,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             // section above — it must never reach the pop scoring below.
             BalloonType.FREEZE -> {
                 sound.playFreeze()
-                freezeTimeRemaining = 4.0f
+                freezeTimeRemaining = maxOf(freezeTimeRemaining, 4.0f) // Pass 60: never shorten
                 _uiState.update { it.copy(isFreezeActive = true) }
                 addFloatingText(b.x, b.y, "FREEZE! ❄️", Color(0xFF38BDF8))
                 applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
             }
             BalloonType.MULTIPLIER -> {
                 sound.playMultiplierPop()
-                multiplierTimeRemaining = 5.0f
+                multiplierTimeRemaining = maxOf(multiplierTimeRemaining, 5.0f) // Pass 60: never shorten
                 _uiState.update { it.copy(isMultiplierActive = true) }
                 addFloatingText(b.x, b.y, "2X BONUS! ⭐", Color(0xFFFFD700))
                 applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
@@ -3533,7 +3536,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         _uiState.update { it.copy(coins = newCoins) }
                     }
                     else -> {
-                        freezeTimeRemaining = 3.5f
+                        freezeTimeRemaining = maxOf(freezeTimeRemaining, 3.5f) // Pass 60: never shorten
                         _uiState.update { it.copy(isFreezeActive = true) }
                         addFloatingText(b.x, b.y, "GIFT: BLIZZARD! ❄️", Color(0xFF38BDF8))
                     }
@@ -3863,14 +3866,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             booster == InGameBooster.COLOR_BOMB
         if (needsTargets) {
             val hasTargets = synchronized(balloons) {
-                if (booster == InGameBooster.COLOR_BOMB) {
-                    // Pass 51: exclude MEGA_BOSS, matching
-                    // executeColorBombEffect's filter — the gate used to
-                    // pass with only the boss on screen and the charge
-                    // was burned for a "RAINBOW BURST!" no-op.
-                    balloons.any { !it.popped && it.type != BalloonType.BOMB && it.type != BalloonType.MEGA_BOSS }
-                } else {
-                    balloons.any { !it.popped }
+                // Pass 51 fixed this gate for COLOR_BOMB only; Pass 60
+                // matches every booster's gate to its effect filter.
+                // THUNDER defuses bombs but leaves the tap-only boss, so
+                // a boss-only screen burned the charge for a no-op.
+                // HAMMER/TORNADO skip bombs AND the boss, so a screen of
+                // only bombs/boss did the same — and HAMMER only pops
+                // within 320px of centre, so targets outside the blast
+                // radius also burned the charge for nothing.
+                when (booster) {
+                    InGameBooster.THUNDER_STRIKE ->
+                        balloons.any { !it.popped && it.type != BalloonType.MEGA_BOSS }
+                    InGameBooster.HAMMER_SMASH ->
+                        balloons.any {
+                            !it.popped && it.type != BalloonType.BOMB &&
+                                it.type != BalloonType.MEGA_BOSS &&
+                                hypot(it.x - canvasWidth / 2f, it.y - canvasHeight / 2f) < 320f
+                        }
+                    else ->
+                        balloons.any { !it.popped && it.type != BalloonType.BOMB && it.type != BalloonType.MEGA_BOSS }
                 }
             }
             if (!hasTargets) {
@@ -4043,7 +4057,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             InGameBooster.FREEZE_BLIZZARD -> {
                 sound.playFreeze()
-                freezeTimeRemaining = 6.0f
+                freezeTimeRemaining = maxOf(freezeTimeRemaining, 6.0f) // Pass 60: never shorten
                 _uiState.update {
                     it.copy(
                         isFreezeActive = true,
@@ -4662,6 +4676,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
+        // Pass 60: SHOCKWAVE only pops non-boss balloons (bombs defuse),
+        // so on a boss-only / empty screen it burned the full energy
+        // gauge + cooldown for a "SUPERNOVA +0 PTS" no-op. Refuse before
+        // consuming anything, like the booster target gates.
+        if (skill.type == SkillType.SHOCKWAVE) {
+            val hasTargets = synchronized(balloons) {
+                balloons.any { !it.popped && it.type != BalloonType.MEGA_BOSS }
+            }
+            if (!hasTargets) {
+                sound.playPurchaseFail()
+                _uiState.update { it.copy(bannerMessage = "No balloons on screen for SUPERNOVA!") }
+                return
+            }
+        }
+
         // In one level: first skill use is default. Subsequent uses double the cooldown and rarity!
         val skillLvl = repository.getSkillLevel(skill.id).coerceIn(1, skill.maxLevel)
         val levelCdScale = (1f - (skillLvl - 1) * 0.15f).coerceAtLeast(0.65f)
@@ -4700,7 +4729,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
             SkillType.TIME_FREEZE -> {
                 val freezeDuration = 6.0f + (skillLvl - 1) * 1.5f
-                freezeTimeRemaining = freezeDuration
+                freezeTimeRemaining = maxOf(freezeTimeRemaining, freezeDuration) // Pass 60: never shorten
                 sound.playFreeze()
                 currentScreenShake = 12f
                 addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "⏱️ CHRONO STASIS!", Color(0xFF38BDF8))
