@@ -3223,6 +3223,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun popBalloon(b: Balloon) {
+        // Pass 61: terminal-state guard at the pop entry point. The tap /
+        // hammer-slide loops in handlePointerInput keep iterating every
+        // balloon inside the radius after the first pop ends the stage
+        // (stageClear / gameOver) — applyScoreAndPop already refused to
+        // score those late pops (Pass 28 B1), but everything before it
+        // still ran: a bomb in the same tap cost a life AFTER the stage
+        // was cleared, GOLDEN / MYSTERY_GIFT / crit still paid coins and
+        // gems after game over, HEART still granted a life, and a boss
+        // hit still added +50 score. Both call sites are inside
+        // handlePointerInput, which only enters while PLAYING, so a
+        // non-PLAYING state here always means the stage just ended
+        // mid-loop and this pop must not happen.
+        if (_uiState.value.gameState != GameState.PLAYING) return
+
         if (b.hp > 1) {
             b.hp -= 1
             b.squashTimer = 0.15f
