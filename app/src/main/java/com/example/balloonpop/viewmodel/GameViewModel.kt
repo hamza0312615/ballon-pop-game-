@@ -3576,10 +3576,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 sound.playZap()
                 createLightningBolt(startX = b.x, startY = 0f, endX = b.x, endY = b.y)
                 addFloatingText(b.x, b.y, "THUNDER ZAP! ⚡", Color(0xFF38BDF8))
+                // Pass 62: score the tapped balloon FIRST, then chain.
+                // The chain used to score first and this balloon last —
+                // when a chained pop reached the stage target,
+                // applyScoreAndPop's terminal guard (Pass 28 B1) then
+                // refused this balloon entirely: the pop the player
+                // actually tapped earned no score and did not count,
+                // while balloons they never touched did. Scoring b
+                // first keeps totals identical when the stage stays
+                // live (same points, same final combo), and if b itself
+                // clears the stage the chain simply does not run —
+                // the same terminal rule Pass 61 set for tap loops.
+                applyScoreAndPop(b, comboMult, newCombo, newMaxCombo)
                 var chainCombo = newCombo
                 var chainMaxCombo = newMaxCombo
                 synchronized(balloons) {
                     for (other in balloons) {
+                        // Pass 62: stop chaining the moment a chained pop
+                        // ends the stage — remaining balloons used to be
+                        // marked popped (vanishing unscored behind the
+                        // clear dialog) even though applyScoreAndPop
+                        // refused to count them.
+                        if (_uiState.value.gameState != GameState.PLAYING) break
                         if (!other.popped && other != b && hypot(other.x - b.x, other.y - b.y) <= 280f) {
                             if (other.type != BalloonType.BOMB && other.type != BalloonType.MEGA_BOSS) {
                                 other.popped = true
@@ -3592,14 +3610,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                applyScoreAndPop(b, comboMult, chainCombo, chainMaxCombo)
             }
             BalloonType.MEGA_BOSS -> {
                 sound.playMegaBossDefeat()
                 val newCoins = _uiState.value.coins + 30
                 val newGems = _uiState.value.gems + 5
-                repository.setCoins(newCoins)
-                repository.setGems(newGems)
+                // Pass 62: both legs of the boss reward in one editor
+                // (grantClaimReward, Pass 57) — separate setCoins /
+                // setGems flushes meant a kill between them kept the
+                // +30 coins and silently ate the +5 gems.
+                repository.grantClaimReward(newCoins = newCoins, newGems = newGems) {}
                 // Pass 27: show the true earned points, not a flat +500.
                 addFloatingText(b.x, b.y, "BOSS DEFEATED! 👑 +${b.type.points * comboMult}", Color(0xFFFFD700))
                 _uiState.update { it.copy(coins = newCoins, gems = newGems) }
