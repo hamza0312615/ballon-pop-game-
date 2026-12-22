@@ -4036,6 +4036,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     for (b in chosenOthers) b.popped = true
                 }
                 for (b in chosenOthers) {
+                    // Pass 63: targets were pre-marked popped above, so
+                    // when an earlier strike clears the stage the rest
+                    // vanished unscored (applyScoreAndPop's terminal
+                    // guard refuses them, Pass 28 B1). Un-mark any
+                    // target the loop never scored so it stays on
+                    // screen behind the clear dialog, like Pass 62's
+                    // Electric Storm chain break.
+                    if (_uiState.value.gameState != GameState.PLAYING) {
+                        b.popped = false
+                        continue
+                    }
                     createLightningBolt(startX = Random.nextFloat() * canvasWidth, startY = 0f, endX = b.x, endY = b.y)
                     b.popped = true
                     applyScoreAndPop(b, comboMultiplier = 3)
@@ -4072,6 +4083,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val hammerScoreBefore = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
+                        // Pass 63: stop at stage end — remaining targets
+                        // were marked popped then refused by
+                        // applyScoreAndPop, vanishing unscored.
+                        if (_uiState.value.gameState != GameState.PLAYING) break
                         // Pass 51: MEGA_BOSS is tap-only (see THUNDER_STRIKE
                         // above) — a boss inside the blast radius was
                         // one-shot by applyScoreAndPop, HP bypassed.
@@ -4124,6 +4139,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val tornadoScoreBefore = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
+                        // Pass 63: stop at stage end (see HAMMER_SMASH).
+                        if (_uiState.value.gameState != GameState.PLAYING) break
                         // Pass 51: MEGA_BOSS is tap-only (see THUNDER_STRIKE
                         // above) — the vortex used to one-shot the boss
                         // whenever it was on screen.
@@ -4164,6 +4181,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
             val colorScoreBefore = _uiState.value.score
             for (b in targets) {
+                // Pass 63: targets were pre-marked popped above —
+                // un-mark any the loop never scored after a mid-loop
+                // stage clear instead of vanishing them unscored
+                // (see THUNDER_STRIKE).
+                if (_uiState.value.gameState != GameState.PLAYING) {
+                    b.popped = false
+                    continue
+                }
                 b.popped = true
                 applyScoreAndPop(b, comboMultiplier = 4)
                 createParticleBurst(b.x, b.y, b.color, count = 18)
@@ -4823,6 +4848,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 val scoreBeforeBlast = _uiState.value.score
                 synchronized(balloons) {
                     for (b in balloons) {
+                        // Pass 63: stop at stage end (see HAMMER_SMASH).
+                        if (_uiState.value.gameState != GameState.PLAYING) break
                         if (!b.popped && b.type != BalloonType.MEGA_BOSS) {
                             b.popped = true
                             applyScoreAndPop(b, blastMult)
