@@ -4012,7 +4012,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     createParticleBurst(b.x, b.y, Color(0xFF2F6DB3), count = 16)
                     createShockwave(b.x, b.y, Color(0xFF38BDF8), maxRadius = 180f)
                     addFloatingText(b.x, b.y, "⚡ DEFUSED! +50🪙", Color(0xFFFFD700))
-                    val newCoins = _uiState.value.coins + 50
+                }
+                // Pass 64: one coin flush for every defused bomb instead
+                // of a prefs write + re-sign per bomb on the main thread
+                // mid-effect (SHOCKWAVE already batches its defuse pay
+                // this way). The total is identical: 50 coins per bomb,
+                // published before the scoring loop so a stage clear in
+                // that loop still banks it in commitStageClear.
+                if (bombTargets.isNotEmpty()) {
+                    val newCoins = _uiState.value.coins + bombTargets.size * 50
                     repository.setCoins(newCoins)
                     _uiState.update { it.copy(coins = newCoins) }
                 }
@@ -4053,16 +4061,22 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     createParticleBurst(b.x, b.y, Color(0xFF38BDF8), count = 14)
                     createShockwave(b.x, b.y, Color(0xFF4A90C4), maxRadius = 120f)
                 }
-                val thunderTotal = _uiState.value.score - thunderScoreBefore
-                if (thunderTotal > 0) {
-                    addFloatingText(canvasWidth / 2f, 260f, "+$thunderTotal ⚡ THUNDER!", Color(0xFF38BDF8))
+                // Pass 64: no celebration over the clear/game-over
+                // dialog — when a strike ended the stage mid-loop the
+                // total popup and praise still fired on top of it
+                // (frozen there, since stepFrame stops at terminal
+                // state), and the praise sound stacked on the fanfare.
+                if (_uiState.value.gameState == GameState.PLAYING) {
+                    val thunderTotal = _uiState.value.score - thunderScoreBefore
+                    if (thunderTotal > 0) {
+                        addFloatingText(canvasWidth / 2f, 260f, "+$thunderTotal ⚡ THUNDER!", Color(0xFF38BDF8))
+                    }
+                    triggerCandyPraise("THUNDERBOLT! ⚡")
                 }
 
                 if (bombTargets.isEmpty() && chosenOthers.isEmpty()) {
                     createLightningBolt(startX = canvasWidth / 2f, startY = 0f, endX = canvasWidth / 2f, endY = canvasHeight / 2f)
                 }
-
-                triggerCandyPraise("THUNDERBOLT! ⚡")
             }
 
             InGameBooster.COLOR_BOMB -> {
@@ -4100,8 +4114,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                addFloatingText(cx, cy - 80f, "🔨 SMASH! +${_uiState.value.score - hammerScoreBefore}", Color(0xFFFACC15))
-                triggerCandyPraise("SMASHING! 🔨")
+                // Pass 64: skip the popup/praise if the smash ended
+                // the stage (see THUNDER_STRIKE); also never print +0.
+                val hammerTotal = _uiState.value.score - hammerScoreBefore
+                if (_uiState.value.gameState == GameState.PLAYING && hammerTotal > 0) {
+                    addFloatingText(cx, cy - 80f, "🔨 SMASH! +$hammerTotal", Color(0xFFFACC15))
+                    triggerCandyPraise("SMASHING! 🔨")
+                }
             }
 
             InGameBooster.FREEZE_BLIZZARD -> {
@@ -4151,8 +4170,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
                 }
-                addFloatingText(cx, cy, "🌀 VORTEX! +${_uiState.value.score - tornadoScoreBefore}", Color(0xFF3ED6A5))
-                triggerCandyPraise("VORTEX! 🌀")
+                // Pass 64: skip the popup/praise if the vortex ended
+                // the stage (see THUNDER_STRIKE); also never print +0.
+                val tornadoTotal = _uiState.value.score - tornadoScoreBefore
+                if (_uiState.value.gameState == GameState.PLAYING && tornadoTotal > 0) {
+                    addFloatingText(cx, cy, "🌀 VORTEX! +$tornadoTotal", Color(0xFF3ED6A5))
+                    triggerCandyPraise("VORTEX! 🌀")
+                }
             }
         }
     }
@@ -4194,11 +4218,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 createParticleBurst(b.x, b.y, b.color, count = 18)
                 createShockwave(b.x, b.y, Color(0xFFFFD700), maxRadius = 130f)
             }
-            val colorTotal = _uiState.value.score - colorScoreBefore
-            if (colorTotal > 0) {
-                addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "+$colorTotal 🌈 COLOR CRUSH!", Color(0xFFFFB703))
+            // Pass 64: skip the popup/praise if the cascade ended
+            // the stage (see THUNDER_STRIKE).
+            if (_uiState.value.gameState == GameState.PLAYING) {
+                val colorTotal = _uiState.value.score - colorScoreBefore
+                if (colorTotal > 0) {
+                    addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "+$colorTotal 🌈 COLOR CRUSH!", Color(0xFFFFB703))
+                }
+                triggerCandyPraise("COLOR CRUSH! 🌈")
             }
-            triggerCandyPraise("COLOR CRUSH! 🌈")
         } else {
             addFloatingText(canvasWidth / 2f, canvasHeight / 2f, "🌈 RAINBOW BURST!", Color(0xFFFF5C8A))
         }
@@ -4860,7 +4888,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
                 val scoreEarned = _uiState.value.score - scoreBeforeBlast
 
-                addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "💥 SUPERNOVA BLAST! +$scoreEarned PTS!", Color(0xFFFFB703))
+                // Pass 64: when the blast ended the stage, the banner
+                // + praise + popup landed on top of the clear dialog
+                // (see THUNDER_STRIKE). Energy/cooldown/uses still
+                // publish either way; only the celebration is held,
+                // keeping any praise already showing (e.g. high score).
+                val blastEndedStage = _uiState.value.gameState != GameState.PLAYING
+                if (!blastEndedStage) {
+                    addFloatingText(canvasWidth / 2f, canvasHeight * 0.42f, "💥 SUPERNOVA BLAST! +$scoreEarned PTS!", Color(0xFFFFB703))
+                }
                 _uiState.update {
                     it.copy(
                         skillEnergy = 0f,
@@ -4868,8 +4904,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                         stageSkillUsesCount = stageSkillUsesCount,
                         screenShake = 24f,
                         screenFlashAlpha = 0.7f,
-                        candyPraise = "SUPERNOVA! 💥",
-                        bannerMessage = "💥 SUPERNOVA CLEARED SCREEN! (+$scoreEarned PTS)"
+                        candyPraise = if (blastEndedStage) it.candyPraise else "SUPERNOVA! 💥",
+                        bannerMessage = if (blastEndedStage) it.bannerMessage else "💥 SUPERNOVA CLEARED SCREEN! (+$scoreEarned PTS)"
                     )
                 }
             }
