@@ -3375,10 +3375,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             newCombo >= 20 && newCombo % 10 == 0 && prevCombo < newCombo -> "UNSTOPPABLE!"
             else -> null
         }
-        if (praiseText != null) showBannerMessage(praiseText)
-        if (newCombo >= 3 && prevCombo < 3) {
-            tryTriggerCoach("combo")
-        }
+        // Pass 65: praise banner + combo coach are DEFERRED until after
+        // scoring (below the type when-block). Fired here, the pop that
+        // CLEARS the stage stacked a praise banner/candy over the clear
+        // dialog (praise sound on top of the fanfare) and queued the
+        // combo coach into the NEXT stage (initGameSession never clears
+        // activeCoachId, and the render gate hides it while LEVELCLEAR).
+        // Mission progress below is real even on the clearing pop, so it
+        // stays here.
         if (newCombo >= 8) {
             recordDailyMissionProgress("combo8", setAtLeast = 1)
         }
@@ -3386,9 +3390,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Flame Aura Critical Pop Bonus (Psychological variable ratio reward)
         val flame = GameConstants.SHOP_FLAMES.find { it.id == _uiState.value.equippedFlameId }
             ?: GameConstants.SHOP_FLAMES.first()
+        // Pass 65: the crit coin flush stays BEFORE scoring on purpose —
+        // published to _uiState here, the +5 is inside the balance
+        // stageClear() reads, so a crit on the clearing pop is banked in
+        // the stage total instead of being overwritten by it. Only the
+        // celebration (sparks + floating text, frozen over the clear
+        // dialog since stepFrame stops at terminal state) is deferred.
+        var critLanded = false
         if (Random.nextInt(100) < flame.critPopBonusPercent) {
-            createSparks(b.x, b.y, flame.primaryColor, count = 10)
-            addFloatingText(b.x, b.y - 30f, "CRIT POP! +5", flame.glowColor)
+            critLanded = true
             val newCoins = _uiState.value.coins + 5
             repository.setCoins(newCoins)
             _uiState.update { it.copy(coins = newCoins) }
@@ -3398,27 +3408,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val prevSkillEnergy = internalSkillEnergy
         val energyGain = if (newCombo >= 8) 1.0f else if (newCombo >= 4) 0.5f else 0.25f
         internalSkillEnergy = (internalSkillEnergy + energyGain).coerceAtMost(100f)
-        if (prevSkillEnergy < 99f && internalSkillEnergy >= 99f) {
-            tryTriggerCoach("skill")
-        }
+        // Pass 65: deferred with the other celebrations below — a skill
+        // coach queued by the clearing pop would open over the next stage.
+        val skillCoachDue = prevSkillEnergy < 99f && internalSkillEnergy >= 99f
 
         val newMaxCombo = maxOf(_uiState.value.maxCombo, newCombo)
         val multMultiplier = if (_uiState.value.isMultiplierActive) 2 else 1
         val comboMult = min(newCombo, 5) * multMultiplier
-
-        if (newCombo >= 2) {
-            if (_uiState.value.showComboHintBanner) {
-                _uiState.update { it.copy(showComboHintBanner = false) }
-            }
-            sound.playCombo(newCombo)
-            addFloatingText(b.x, b.y - 20f, "COMBO ${newCombo}x!", Color(0xFFFFB703))
-            when (newCombo) {
-                3 -> triggerCandyPraise("NICE!")
-                5 -> triggerCandyPraise("SWEET!")
-                8 -> triggerCandyPraise("TASTY!")
-                12 -> triggerCandyPraise("DIVINE!")
-            }
-        }
 
         when (b.type) {
             // Pass 27: BOMB is handled by the early return before the combo
@@ -3635,6 +3631,39 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
+        // Pass 65: deferred celebrations — only while the stage is still
+        // live. On the clearing pop the clear dialog + fanfare are the
+        // celebration; banner/candy/combo/crit callouts fired on top of
+        // it froze there (stepFrame stops at terminal state) and the
+        // praise/combo sounds stacked on the fanfare. Same rule Pass 64
+        // set for booster/skill mass effects, now for the direct pop.
+        if (_uiState.value.gameState == GameState.PLAYING) {
+            if (praiseText != null) showBannerMessage(praiseText)
+            if (newCombo >= 3 && prevCombo < 3) {
+                tryTriggerCoach("combo")
+            }
+            if (skillCoachDue) {
+                tryTriggerCoach("skill")
+            }
+            if (critLanded) {
+                createSparks(b.x, b.y, flame.primaryColor, count = 10)
+                addFloatingText(b.x, b.y - 30f, "CRIT POP! +5", flame.glowColor)
+            }
+            if (newCombo >= 2) {
+                if (_uiState.value.showComboHintBanner) {
+                    _uiState.update { it.copy(showComboHintBanner = false) }
+                }
+                sound.playCombo(newCombo)
+                addFloatingText(b.x, b.y - 20f, "COMBO ${newCombo}x!", Color(0xFFFFB703))
+                when (newCombo) {
+                    3 -> triggerCandyPraise("NICE!")
+                    5 -> triggerCandyPraise("SWEET!")
+                    8 -> triggerCandyPraise("TASTY!")
+                    12 -> triggerCandyPraise("DIVINE!")
+                }
+            }
+        }
+
         // Particle burst according to performance settings
         val particleCount = when (_uiState.value.graphicsQuality) {
             "ULTRA" -> 16
@@ -3659,13 +3688,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         val earnedScore = b.type.points * comboMultiplier
         val wasHighScoreBroken = !_uiState.value.isNewHighScoreAchieved && sessionBaselineHighScore > 0 && (_uiState.value.score + earnedScore) > sessionBaselineHighScore
-        if (wasHighScoreBroken) {
-            sound.playHighScoreFanfare()
-            triggerVibration(60L)
-            triggerCandyPraise("NEW HIGH SCORE! 🏆")
-            createSparks(b.x, b.y, Color(0xFFFFD700), count = 16)
-            addFloatingText(b.x, b.y - 35f, "🏆 NEW RECORD!", Color(0xFFFFD700))
-        }
+        // Pass 65: the high-score celebration is deferred to after the
+        // clear check at the end of this function. Fired here, a record
+        // broken BY the clearing pop played the fanfare + candy praise
+        // and then stageClear() immediately played the high-score
+        // fanfare again over the clear dialog — two fanfares in one call
+        // stack. stageClear's fanfare covers the clearing case.
 
         // Pass 30 (audit P4): in-memory only now — the repository buffers
         // pops and flushes to prefs on stage end / pause / background.
@@ -3715,7 +3743,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (isFtueStage1Active()) {
             when (_uiState.value.ftueStep) {
                 0 -> {
-                    triggerCandyPraise("YOU DID IT!")
+                    // Pass 65: progression always advances; the praise
+                    // only fires while live (not over the clear dialog).
+                    if (!shouldClearStage && !shouldClearCustomChallenge) {
+                        triggerCandyPraise("YOU DID IT!")
+                    }
                     advanceFtueStep(1)
                 }
                 1 -> advanceFtueStep(2)
@@ -3728,6 +3760,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             stageClear()
         } else if (shouldClearCustomChallenge) {
             customChallengeClear()
+        } else if (wasHighScoreBroken) {
+            // Pass 65: deferred high-score celebration (see above) —
+            // only when this pop did not also clear the stage.
+            sound.playHighScoreFanfare()
+            triggerVibration(60L)
+            triggerCandyPraise("NEW HIGH SCORE! 🏆")
+            createSparks(b.x, b.y, Color(0xFFFFD700), count = 16)
+            addFloatingText(b.x, b.y - 35f, "🏆 NEW RECORD!", Color(0xFFFFD700))
         }
     }
 
