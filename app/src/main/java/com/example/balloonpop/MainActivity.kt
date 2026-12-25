@@ -562,7 +562,10 @@ class MainActivity : ComponentActivity() {
                                             totalStars = uiState.completedLevels.values.sum(),
                                             claimedStarMilestones = uiState.claimedStarMilestones,
                                             stageAdvancedMissions = uiState.stageAdvancedMissions,
-                                            onClaimDailyMission = { slot -> viewModel.claimDailyMission(slot) }
+                                            onClaimDailyMission = { slot -> viewModel.claimDailyMission(slot) },
+                                            // Pass 66: gameplay banners were shop-only and never showed in play
+                                            bannerMessage = uiState.bannerMessage,
+                                            onClearBanner = { viewModel.clearBannerMessage() }
                                         )
                                     }
                                 }

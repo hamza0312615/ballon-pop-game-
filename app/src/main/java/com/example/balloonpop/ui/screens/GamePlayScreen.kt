@@ -143,6 +143,11 @@ fun GamePlayScreen(
     claimedStarMilestones: Set<Int> = emptySet(),
     stageAdvancedMissions: List<DailyMissionState> = emptyList(),
     onClaimDailyMission: (Int) -> Unit = {},
+    // Pass 66: gameplay feedback banner (booster/skill/revive/mission messages).
+    // bannerMessage was only rendered by ShopScreen, so every banner set during
+    // play sat invisible and stale until the shop next opened.
+    bannerMessage: String? = null,
+    onClearBanner: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var resumeCountdown by remember { mutableStateOf<Int?>(null) }
@@ -180,6 +185,14 @@ fun GamePlayScreen(
             showHighScoreBanner = false
         } else {
             showHighScoreBanner = false
+        }
+    }
+
+    // Pass 66: auto-dismiss the gameplay banner after 3.5s (mirrors ShopScreen)
+    LaunchedEffect(bannerMessage) {
+        if (bannerMessage != null) {
+            delay(3500L)
+            onClearBanner()
         }
     }
 
@@ -315,6 +328,7 @@ fun GamePlayScreen(
         showGoalBannerDrop -> "objective"
         showRushBanner -> "rush"
         showHighScoreBanner -> "highscore"
+        bannerMessage != null -> "message"
         showComboHintBanner -> "combohint"
         candyPraise != null -> "praise"
         else -> null
@@ -832,6 +846,22 @@ fun GamePlayScreen(
                     color = ToyGold
                 )
             }
+        }
+
+        // Priority 2d (Pass 66): gameplay feedback banner — booster/skill
+        // unleashed, not-enough-currency, no-target refusals. These were set
+        // in bannerMessage but only ShopScreen rendered it, so they never
+        // showed during play.
+        AnimatedVisibility(
+            visible = activeTopBanner == "message",
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = topBannerPadding, start = 16.dp, end = 16.dp)
+        ) {
+            GameplayBannerPill(text = bannerMessage ?: "")
         }
 
         // Priority 3: Candy Praise Banner
@@ -1383,6 +1413,47 @@ fun GamePlayScreen(
             )
         }
 
+        // Pass 66: the priority queue above only runs while PLAYING, but
+        // revive refusals ("Need 100 Coins to revive!") and mission claims
+        // from the victory dialog set bannerMessage in GAMEOVER/LEVELCLEAR.
+        // Render it over the dialog so that feedback is actually seen.
+        AnimatedVisibility(
+            visible = bannerMessage != null && gameState != GameState.PLAYING && !isTransitioningLevel,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { -it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { -it }),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .statusBarsPadding()
+                .padding(top = topBannerPadding, start = 16.dp, end = 16.dp)
+        ) {
+            GameplayBannerPill(text = bannerMessage ?: "")
+        }
+
+    }
+}
+
+/** Pass 66: shared pill for the gameplay feedback banner (queue + dialog overlay). */
+@Composable
+private fun GameplayBannerPill(text: String) {
+    Box(
+        modifier = Modifier
+            .shadow(10.dp, DesignTokens.ShapePill)
+            .clip(DesignTokens.ShapePill)
+            .background(ToyPanelGradient)
+            .border(2.dp, ToyGold, DesignTokens.ShapePill)
+            .padding(horizontal = 16.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            fontFamily = Baloo2FontFamily,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = CreamText,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center
+        )
     }
 }
 
