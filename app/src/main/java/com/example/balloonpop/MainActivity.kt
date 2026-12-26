@@ -1,4 +1,3 @@
-successfully downloaded text file (SHA: efdfa89adda501cc5d72a900616d6ba89c86dec5)
 package com.example.balloonpop
 
 import android.Manifest
@@ -19,16 +18,24 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.balloonpop.ads.AdMobManager
@@ -41,6 +48,10 @@ import com.example.balloonpop.ui.components.TopBar
 import com.example.balloonpop.ui.dialogs.SettingsDialog
 import com.example.balloonpop.ui.screens.*
 import com.example.balloonpop.ui.theme.BalloonPopTheme
+import com.example.balloonpop.ui.theme.NunitoFontFamily
+import com.example.balloonpop.ui.theme.ToyLimeLight
+import com.example.balloonpop.ui.theme.ToyVioletPanelDark
+import kotlinx.coroutines.delay
 import com.example.balloonpop.viewmodel.CurrentScreen
 import com.example.balloonpop.viewmodel.GameViewModel
 
@@ -601,6 +612,50 @@ class MainActivity : ComponentActivity() {
                                 onResetAllData = { viewModel.resetAllData() },
                                 onClose = { viewModel.closeSettings() }
                             )
+                        }
+
+                        // Pass 67: bannerMessage was rendered only by ShopScreen
+                        // (Pass 66 added GamePlayScreen), so every banner set on
+                        // Home / Skill Vault / Campaign / Endless / Daily Wheel /
+                        // Quests sat invisible and stale until the shop next
+                        // opened - skill unlock/upgrade/equip, quest and
+                        // achievement claims, milestone chests, wheel wins,
+                        // instant-spin refusals, data-reset confirmation.
+                        // One global top overlay covers every screen that does
+                        // not render the banner itself; shop, diamond store and
+                        // gameplay keep their own rendering, splash stays clean.
+                        val bannerOnOwnScreen = uiState.currentScreen == CurrentScreen.SHOP ||
+                            uiState.currentScreen == CurrentScreen.DIAMOND_STORE ||
+                            uiState.currentScreen == CurrentScreen.GAMEPLAY ||
+                            uiState.currentScreen == CurrentScreen.SPLASH
+                        LaunchedEffect(uiState.bannerMessage, uiState.currentScreen) {
+                            if (uiState.bannerMessage != null && !bannerOnOwnScreen) {
+                                delay(3500L)
+                                viewModel.clearBannerMessage()
+                            }
+                        }
+                        if (uiState.bannerMessage != null && !bannerOnOwnScreen) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 10.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(ToyVioletPanelDark)
+                                    .border(1.5.dp, ToyLimeLight, RoundedCornerShape(14.dp))
+                                    .padding(vertical = 7.dp, horizontal = 12.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = uiState.bannerMessage ?: "",
+                                    fontFamily = NunitoFontFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ToyLimeLight,
+                                    maxLines = 2,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
                     }
                 }
