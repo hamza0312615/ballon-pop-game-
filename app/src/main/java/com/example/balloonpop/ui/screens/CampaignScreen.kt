@@ -200,6 +200,19 @@ fun CampaignScreen(
         }
     }
 
+    // Pass 68: zone milestone chests had full backend wiring (repository,
+    // GameViewModel.claimMilestoneChest guard + grant, MainActivity callback)
+    // but this screen never rendered a claim control, so the reward for
+    // finishing a zone was unreachable. Earliest completed-but-unclaimed zone
+    // wins, whichever zone is selected, so landing on the next zone's map
+    // after clearing stage 10/20/... still surfaces the chest.
+    val claimableZoneChest = remember(completedLevels, claimedMilestoneChests) {
+        GameConstants.WORLD_ZONES.firstOrNull { zone ->
+            !claimedMilestoneChests.contains(zone.endLevel) &&
+                (zone.startLevel..zone.endLevel).all { completedLevels.containsKey(it) }
+        }
+    }
+
     // Ambient transitions for ladder nodes, road flow, and hero button pulse
     val infiniteTransition = rememberInfiniteTransition(label = "toybox_campaign_ambient")
 
@@ -396,6 +409,73 @@ fun CampaignScreen(
                         overflow = TextOverflow.Ellipsis
                     )
                     if (hasClaimableStarChest) {
+                        Box(
+                            modifier = Modifier
+                                .scale(heroPulse)
+                                .clip(DesignTokens.ShapePill)
+                                .background(HeroLimeTop)
+                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "CLAIM",
+                                fontFamily = Baloo2FontFamily,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 11.sp,
+                                color = HeroLimeText
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Pass 68: Zone Chest claim pill — only while a finished zone's
+            // chest is unclaimed. Reward figures mirror
+            // GameViewModel.claimMilestoneChest exactly.
+            claimableZoneChest?.let { chestZone ->
+                val chestCoins = 350 + chestZone.endLevel * 50
+                val chestGems = 5 + (chestZone.endLevel / 5) * 2
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 48.dp)
+                            .shadow(8.dp, DesignTokens.ShapePill, spotColor = HeroLimeTop)
+                            .clip(DesignTokens.ShapePill)
+                            .background(ToyPanelGradient)
+                            .border(
+                                width = 2.5.dp,
+                                brush = Brush.verticalGradient(
+                                    listOf(HeroLimeTop, ToyGold, ToyOrangeBottom)
+                                ),
+                                shape = DesignTokens.ShapePill
+                            )
+                            .clickable {
+                                soundManager.playStageClear()
+                                onClaimMilestoneChest(chestZone.endLevel)
+                            }
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                            .testTag("zone_chest_claim_${chestZone.endLevel}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        ToyIcon(
+                            glyph = ToyGlyph.CHEST,
+                            size = 18.dp,
+                            tint = HeroLimeTop
+                        )
+                        Text(
+                            text = "Zone Chest READY! +$chestCoins coins +$chestGems gems",
+                            fontFamily = Baloo2FontFamily,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 13.sp,
+                            color = HeroLimeTop,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Box(
                             modifier = Modifier
                                 .scale(heroPulse)
