@@ -2583,7 +2583,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 add(SpawnFormation.CLUSTER)
                 add(SpawnFormation.STREAM)
                 add(SpawnFormation.RING)
-                if (unlockedBombsInCampaign) add(SpawnFormation.BOMB_DODGE)
+                // Pass 69: Arcade always gets bomb waves. Bombs are its
+                // ONLY lose condition (misses are free, there is no
+                // timer), so gating BOMB_DODGE behind campaign level 4
+                // made Arcade literally unterminable for a new player —
+                // no bombs ever spawned, the run could never game-over,
+                // and the mode card's "Bomb waves" chip was false.
+                // Classic/Time Rush keep the campaign gate (their runs
+                // end via lives/timer either way); the one-time bomb
+                // coach still teaches the rule on first spawn.
+                if (unlockedBombsInCampaign || mode == GameMode.ARCADE) add(SpawnFormation.BOMB_DODGE)
                 add(SpawnFormation.MIXED_RAIN)
                 add(SpawnFormation.GOLD_RUSH)
             }

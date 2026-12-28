@@ -91,7 +91,7 @@ fun EndlessModeScreen(
                 title = "Classic Survival",
                 glyph = ToyGlyph.TARGET,
                 accent = ToyLimeMid,
-                ruleChips = listOf("3 lives", "Miss = -1 life"),
+                ruleChips = listOf("3 lives", "Miss = -1 life", "Bomb = -1 life"),
                 testTag = "mode_card_classic"
             ),
             EndlessDoorSpec(
@@ -99,7 +99,7 @@ fun EndlessModeScreen(
                 title = "Time Rush",
                 glyph = ToyGlyph.CLOCK,
                 accent = ToyGoldTop,
-                ruleChips = listOf("60 seconds", "Score attack"),
+                ruleChips = listOf("60 seconds", "Score attack", "Bomb = -20 pts"),
                 testTag = "mode_card_time_rush"
             ),
             EndlessDoorSpec(
@@ -107,7 +107,7 @@ fun EndlessModeScreen(
                 title = "Arcade Frenzy",
                 glyph = ToyGlyph.FLAME,
                 accent = ToyPinkTop,
-                ruleChips = listOf("Fast & wild", "Bomb waves"),
+                ruleChips = listOf("Fast & wild", "Bomb waves", "Misses are free"),
                 testTag = "mode_card_arcade"
             ),
             EndlessDoorSpec(
@@ -115,7 +115,7 @@ fun EndlessModeScreen(
                 title = "Zen Popping",
                 glyph = ToyGlyph.LOTUS,
                 accent = ToyCyanTop,
-                ruleChips = listOf("No losing", "Just relax"),
+                ruleChips = listOf("No losing", "No bombs", "Just relax"),
                 extraBadge = "GREAT FOR PRACTICE",
                 testTag = "mode_card_zen"
             )
