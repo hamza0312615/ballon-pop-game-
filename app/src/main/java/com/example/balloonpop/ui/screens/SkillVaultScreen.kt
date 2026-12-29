@@ -361,7 +361,11 @@ private fun ToySkillCard(
                     "skill_shockwave" -> "${currentLevel + 1}x Blast"
                     else -> "${5 + (currentLevel - 1)}s Active"
                 }
-                val scaledCooldown = (skill.cooldownSeconds * (1f - (currentLevel - 1) * 0.15f).coerceAtLeast(0.65f)).toInt()
+                // Pass 70: keep the fractional cooldown (e.g. 15.3s at
+                // level 2) instead of truncating to 15s — the label now
+                // matches the cooldown activateSkill actually applies.
+                val scaledCooldown = skill.cooldownSeconds * (1f - (currentLevel - 1) * 0.15f).coerceAtLeast(0.65f)
+                val cooldownStr = if (scaledCooldown % 1f == 0f) "${scaledCooldown.toInt()}s" else "${(scaledCooldown * 10).toInt() / 10f}s"
                 SkillStatLabel(
                     text = "Level $currentLevel/${skill.maxLevel}",
                     color = ToyLimeLight
@@ -371,7 +375,7 @@ private fun ToySkillCard(
                     color = ToyGoldHighlight
                 )
                 SkillStatLabel(
-                    text = "CD ${scaledCooldown}s",
+                    text = "CD $cooldownStr",
                     color = ToyCyanTop
                 )
             }

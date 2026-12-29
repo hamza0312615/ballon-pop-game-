@@ -4962,6 +4962,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun unlockSkill(skill: PlayerSkill) {
+        // Pass 70: already-unlocked guard. The card only renders UNLOCK
+        // while locked, but a rapid double-tap can dispatch twice before
+        // recomposition swaps the button — the second call charged the
+        // full unlock price again for a skill the player already owned.
+        if (skill.id in _uiState.value.unlockedSkills) return
         sound.playClick()
         val currentCoins = _uiState.value.coins
         val currentGems = _uiState.value.gems
@@ -4992,6 +4997,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun upgradeSkill(skill: PlayerSkill) {
+        // Pass 70: a locked skill has no level to upgrade — refuse
+        // instead of charging for levels on a skill not yet owned.
+        if (skill.id !in _uiState.value.unlockedSkills) return
         sound.playClick()
         val currentLvl = repository.getSkillLevel(skill.id)
         if (currentLvl >= skill.maxLevel) return
@@ -5027,12 +5035,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun equipSkill(skillId: String) {
+        // Pass 70: only an unlocked skill can be equipped (the card
+        // already gates this; the ViewModel now enforces it too, so a
+        // locked skill can never become the equipped one), and the
+        // banner names the skill instead of a generic confirmation.
+        if (skillId !in _uiState.value.unlockedSkills) return
         sound.playClick()
         repository.setEquippedSkill(skillId)
+        val skillName = GameConstants.AVAILABLE_SKILLS.find { it.id == skillId }?.name
         _uiState.update {
             it.copy(
                 equippedSkillId = skillId,
-                bannerMessage = "Equipped Skill!"
+                bannerMessage = if (skillName != null) "Equipped $skillName!" else "Equipped Skill!"
             )
         }
     }
