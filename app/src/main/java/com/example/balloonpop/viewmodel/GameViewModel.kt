@@ -943,6 +943,20 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 state.gameMode != GameMode.CAMPAIGN
             ) {
                 finishEndlessRun(saveBest = true)
+            } else if ((state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) &&
+                state.gameMode == GameMode.CAMPAIGN
+            ) {
+                // Pass 71: quitting a campaign stage mid-run flushed
+                // lifetime pops (above) but discarded the run's max
+                // combo — stat_max_combo only landed on stage
+                // clear/fail — so a 12x combo earned then quit never
+                // counted toward the combo quests/achievements,
+                // while its pops did. Bank it the same way, and
+                // refresh the state copy the Quests tab reads.
+                repository.updateLifetimeMaxCombo(state.maxCombo)
+                _uiState.update {
+                    it.copy(lifetimeMaxCombo = repository.getLifetimeMaxCombo())
+                }
             }
         }
         if (screen == CurrentScreen.HOME) {
@@ -1658,6 +1672,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         sound.playClick()
         musicPlayer.resume()
         val state = _uiState.value
+        // Pass 71: same loss as quitting (see navigateTo) — restarting
+        // a live stage threw away its max combo before initGameSession
+        // reset it to 1. Only a live run counts; restarting from the
+        // clear/fail dialog already banked it at stage end.
+        if (state.gameState == GameState.PLAYING || state.gameState == GameState.PAUSED) {
+            repository.updateLifetimeMaxCombo(state.maxCombo)
+        }
         val levelNum = state.currentLevel
         val lvl = GameConstants.CAMPAIGN_LEVELS.getOrNull(levelNum - 1)
         if (state.gameMode == GameMode.CAMPAIGN && lvl != null && levelNum > 0) {

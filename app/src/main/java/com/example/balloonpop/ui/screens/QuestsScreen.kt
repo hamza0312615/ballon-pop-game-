@@ -448,37 +448,42 @@ private fun DailyMissionCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        when {
-                            mission.def.rewardCoins > 0 -> {
-                                CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "+${mission.def.rewardCoins}",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = ToyGold
-                                )
-                            }
-                            mission.def.rewardGems > 0 -> {
-                                CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
-                                Text(
-                                    text = "+${mission.def.rewardGems}",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color(0xFF9FD8EF)
-                                )
-                            }
-                            mission.def.rewardBoosterId != null -> {
-                                ToyIcon(glyph = ToyGlyph.SNOWFLAKE, size = 14.dp, tint = Color(0xFF38BDF8))
-                                Text(
-                                    text = "+1 Freeze",
-                                    fontFamily = Baloo2FontFamily,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Black,
-                                    color = Color(0xFF9FD8EF)
-                                )
-                            }
+                        // Pass 71: show EVERY reward part. The old
+                        // when{} showed only the first non-zero part,
+                        // and every mission pays coins — so the gem
+                        // part (clear2/stars5/combo8/specials15/
+                        // wheel1/endless1) and boosters3's +1 Freeze
+                        // were never advertised on the card, even
+                        // though claimDailyMission grants them all.
+                        if (mission.def.rewardCoins > 0) {
+                            CurrencyArt(type = "coin", modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "+${mission.def.rewardCoins}",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = ToyGold
+                            )
+                        }
+                        if (mission.def.rewardGems > 0) {
+                            CurrencyArt(type = "gem", modifier = Modifier.size(14.dp))
+                            Text(
+                                text = "+${mission.def.rewardGems}",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFF9FD8EF)
+                            )
+                        }
+                        if (mission.def.rewardBoosterId != null) {
+                            ToyIcon(glyph = ToyGlyph.SNOWFLAKE, size = 14.dp, tint = Color(0xFF38BDF8))
+                            Text(
+                                text = "+1 Freeze",
+                                fontFamily = Baloo2FontFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Black,
+                                color = Color(0xFF9FD8EF)
+                            )
                         }
                     }
                 }
