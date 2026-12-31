@@ -53,8 +53,19 @@ fun RanksScreen(
         LeaderboardPlayer(7, "Ethan", ToyGlyph.FLAME, Color(0xFFFF5252), 27500, 62),
         LeaderboardPlayer(8, "Ava", ToyGlyph.STAR, Color(0xFFFFC531), 24100, 56),
         LeaderboardPlayer(9, "Leo", ToyGlyph.BALLOON, Color(0xFF10B981), 21300, 50),
-        LeaderboardPlayer(10, "Zoe", ToyGlyph.SPARKLE, Color(0xFF6366F1), 18900, 46),
-        LeaderboardPlayer(42, "You", ToyGlyph.SUN, Color(0xFFC93A5E), currentScore.coerceAtLeast(12450), currentLevel, isCurrentUser = true)
+        LeaderboardPlayer(10, "Zoe", ToyGlyph.SPARKLE, Color(0xFF6366F1), 18900, 46)
+    )
+    // Pass 72: the player's card shows their REAL lifetime high score.
+    // It previously floored the score at a made-up 12,450 and pinned the
+    // rank at #42 no matter what the player had actually scored, so a
+    // brand-new player was shown points they never earned and a player
+    // who beat the whole board still sat at #42. Rank is now computed
+    // from the board actually shown (same principle as Pass 18): one
+    // plus however many board scores are strictly above the player's.
+    val userRank = 1 + players.count { it.score > currentScore }
+    val userPlayer = LeaderboardPlayer(
+        userRank, "You", ToyGlyph.SUN, Color(0xFFC93A5E),
+        currentScore, currentLevel, isCurrentUser = true
     )
 
     Column(
@@ -133,14 +144,24 @@ fun RanksScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // Pass 72: this ribbon previously hardcoded a season
+            // countdown ("2d 14h") and a prize ("Top 10 win 500 gems")
+            // that do not exist anywhere in the game. It now shows the
+            // player's real best score and the real gap to #1.
             Text(
-                text = "⏳ Season ends in: 2d 14h",
+                text = "🏆 Your best: %,d".format(currentScore),
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
             Text(
-                text = "Top 10 win 500 gems",
+                text = if (userRank == 1) {
+                    "You lead the board!"
+                } else {
+                    "%,d pts to reach #1".format(
+                        (players.maxOf { it.score } - currentScore).coerceAtLeast(0)
+                    )
+                },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Black,
                 color = Color(0xFFFDE047)
@@ -149,8 +170,7 @@ fun RanksScreen(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // Player's Own Card
-        val userPlayer = players.first { it.isCurrentUser }
+        // Player's Own Card (userPlayer computed above, Pass 72)
         // Pass 18: the badge line is computed from the board actually
         // shown — it previously hardcoded a percentile ("Top 5%") that
         // contradicted the displayed #42 rank. No percentile is claimed
