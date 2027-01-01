@@ -76,6 +76,12 @@ fun DailyWheelScreen(
     // guard, so they stay available below.
     clockIntegrityOk: Boolean = true,
     onClaimDailyGift: () -> Unit = {},
+    // Pass 73: fired when the YOU WON dialog is collected/dismissed so
+    // the ViewModel can clear wheelWonSegment. Dismissal used to live
+    // only in this screen's remember{}, so leaving and re-entering
+    // Daily Rewards re-showed the same already-paid prize dialog
+    // ("Added to your balance") on every visit until the next spin.
+    onRewardDismissed: () -> Unit = {},
     instantSpinsUsedToday: Int = 0,
     instantSpinDailyCap: Int = 5,
     coins: Int = 0,
@@ -363,7 +369,7 @@ fun DailyWheelScreen(
         // Reward Confirmation ToyPanelDialog (zero emoji)
         if (wonSegment != null && !isSpinning && !rewardDismissed) {
             ToyPanelDialog(
-                onDismiss = { rewardDismissed = true },
+                onDismiss = { rewardDismissed = true; onRewardDismissed() },
                 ribbonText = "YOU WON!",
                 showClose = false,
                 usePlatformDialog = false,
@@ -373,7 +379,7 @@ fun DailyWheelScreen(
                 heroSlot = {
                     JewelButton(
                         text = "COLLECT",
-                        onClick = { rewardDismissed = true },
+                        onClick = { rewardDismissed = true; onRewardDismissed() },
                         style = JewelButtonStyle.SUNSET,
                         minHeight = 52.dp,
                         testTag = "wheel_reward_collect_btn",

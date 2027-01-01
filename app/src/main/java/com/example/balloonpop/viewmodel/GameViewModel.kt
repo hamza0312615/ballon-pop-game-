@@ -5081,6 +5081,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return (cooldown - elapsed).coerceAtLeast(0L)
     }
 
+    // Pass 73: clear the won segment once its dialog is collected.
+    // wheelWonSegment was only reset at the next spin (or data reset),
+    // while the dialog's dismissal was screen-local remember{} state,
+    // so every re-entry to Daily Rewards re-showed the same prize as
+    // if it had just been won and added again.
+    fun clearWheelWonSegment() {
+        if (_uiState.value.wheelWonSegment != null) {
+            _uiState.update { it.copy(wheelWonSegment = null) }
+        }
+    }
+
     fun isDailySpinReady(): Boolean {
         if (!repository.isTimeIntegrityValid()) {
             return false

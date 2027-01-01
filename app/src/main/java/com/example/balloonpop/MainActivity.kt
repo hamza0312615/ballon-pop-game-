@@ -450,6 +450,7 @@ class MainActivity : ComponentActivity() {
                                             coins = uiState.coins,
                                             gems = uiState.gems,
                                             onClaimDailyGift = { viewModel.claimDailyTrackGift() },
+                                            onRewardDismissed = { viewModel.clearWheelWonSegment() },
                                             onSpinFree = {
                                                 viewModel.spinFortuneWheel(isFreeSpin = true)
                                             },
