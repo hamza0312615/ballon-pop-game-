@@ -3384,9 +3384,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (b.type != BalloonType.STANDARD) {
-            repository.addLifetimeSpecialPops(1)
-        }
+        // Pass 74: the special-pops increment used to live here, in
+        // popBalloon only — so special balloons popped by Electric
+        // Storm chains, boosters and skills (all of which score via
+        // applyScoreAndPop directly) never counted toward
+        // quest_special_pop_10 or the specials15 daily mission, even
+        // though their lifetime pops and score did. The increment now
+        // lives in applyScoreAndPop, the single scoring choke point.
 
         val now = System.currentTimeMillis()
         var newCombo = _uiState.value.combo
@@ -3728,6 +3732,17 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Pass 30 (audit P4): in-memory only now — the repository buffers
         // pops and flushes to prefs on stage end / pause / background.
         repository.addLifetimePops(1)
+        // Pass 74: count special pops here, not in popBalloon — every
+        // scored pop passes through this function (direct tap, Electric
+        // Storm chain, Thunder/Hammer/Color Bomb boosters, Shockwave
+        // skill), while only direct taps pass through popBalloon.
+        // Bombs never reach this function (defused separately, never
+        // scored), so non-STANDARD here always means a real special.
+        // The terminal-state guard above already refused late pops, so
+        // a special that did not score is not counted either.
+        if (b.type != BalloonType.STANDARD) {
+            repository.addLifetimeSpecialPops(1)
+        }
 
         // Pass 30 (audit P4): the high-score write used to run INSIDE the
         // _uiState.update lambda below (a prefs write + possible SHA-256
